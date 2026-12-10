@@ -127,10 +127,20 @@ RR.on('settings', () => { if (setdlg.open) fillSettings(); });
 
 /* ---------- toestellen ---------- */
 const PROTO = {ftms: 'FTMS', fec: 'Tacx FE-C', sim: 'simulator'};
+/* Bluetooth-fouten leesbaar maken. Bluefy geeft soms enkel een getal (bv. "2") als melding. */
+const cancelled = e => !e || e.name === 'NotFoundError' || e.name === 'AbortError' || /cancel|annul|chooser|no device selected/i.test(e.message || '');
+function btErr(e, what) {
+  const m = String((e && e.message) || e || '').trim();
+  if (m.length > 25 && !/^[\w.]+Error/.test(m)) return m;          // al een eigen, leesbare melding
+  const code = m ? ` (melding van de browser: ${m})` : '';
+  return `${what} lukte niet${code}. Trap even zodat het toestel wakker wordt, sluit andere apps die ermee verbonden zijn (Tacx, Wahoo, Zwift, Garmin) en probeer opnieuw.` +
+    (what === 'Verbinden met de trainer' ? ' Lukt het nog niet, kies dan bij Protocol eens Tacx FE-C of FTMS.' : '');
+}
+RR.btErr = btErr;
 $('tConnect').onclick = async () => {
   $('tErr').textContent = '';
   try { await RR.trainer.connect(); }
-  catch (e) { if (e && e.name !== 'NotFoundError') $('tErr').textContent = e.message || String(e); }
+  catch (e) { if (!cancelled(e)) $('tErr').textContent = btErr(e, 'Verbinden met de trainer'); }
   renderDevices();
 };
 $('tSim').onclick = () => { $('tErr').textContent = ''; RR.trainer.startSim(); };
@@ -139,7 +149,7 @@ $('hConnect').onclick = async () => {
   $('tErr').textContent = '';
   if (RR.trainer.st.hrDev) { RR.trainer.disconnectHR(); return; }
   try { await RR.trainer.connectHR(); }
-  catch (e) { if (e && e.name !== 'NotFoundError') $('tErr').textContent = e.message || String(e); }
+  catch (e) { if (!cancelled(e)) $('tErr').textContent = btErr(e, 'Verbinden met de hartslagband'); }
 };
 function renderDevices() {
   const st = RR.trainer.st, T = RR.trainer, ok = st.status === 'ready';
@@ -152,7 +162,7 @@ function renderDevices() {
     : st.status === 'lost' ? `Verbinding met ${st.name} verloren, opnieuw proberen…` : 'Niet verbonden';
   const c = st.caps;
   $('tCaps').textContent = ok && c ? 'Kan: ' + [c.sim && 'helling nabootsen', c.erg && 'vast vermogen (ERG)', c.res && 'weerstandsniveau'].filter(Boolean).join(' · ') : '';
-  if (st.error) $('tErr').textContent = st.error;
+  if (st.error) $('tErr').textContent = btErr(st.error, 'Verbinden met de trainer');
   $('tDisc').hidden = st.status === 'idle';
   $('tConnect').hidden = ok;
   $('hDot').dataset.s = st.hrDev ? (st.hrBpm ? 'ready' : 'connecting') : 'idle';
