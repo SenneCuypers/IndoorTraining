@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inlog-test</title>
+<style>
+  body{font:16px/1.5 -apple-system,system-ui,sans-serif;background:#101513;color:#f0f0e7;margin:0;padding:24px;max-width:640px}
+  h1{font-size:22px;margin:0 0 6px}
+  h2{font-size:16px;margin:22px 0 8px;color:#c5e4b4}
+  p{color:#91a398;margin:0 0 16px}
+  button{display:block;width:100%;font:600 17px/1 inherit;padding:16px;margin:0 0 12px;border-radius:12px;border:1px solid #303d35;background:#222d26;color:#f0f0e7}
+  button.main{background:#c5e4b4;color:#101513;border:0}
+  button:disabled{opacity:.4}
+  input{width:100%;box-sizing:border-box;font:14px ui-monospace,Menlo,monospace;padding:12px;border-radius:10px;border:1px solid #303d35;background:#19221d;color:#f0f0e7;margin:0 0 10px}
+  code{font:13px ui-monospace,Menlo,monospace;color:#c5e4b4;word-break:break-all}
+  pre{background:#19221d;border:1px solid #303d35;border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,monospace;min-height:80px}
+  #who{background:#19221d;border:1px solid #303d35;border-radius:12px;padding:12px;margin:0 0 12px}
+  a{color:#c5e4b4}
+</style>
+</head>
+<body>
+<h1>Inlog-test (Google)</h1>
+<p>Een losse test, los van de app. De app zelf verandert hier niet door. Probeer de knoppen één voor één en stuur een schermafbeelding van het resultaat onderaan.</p>
+
+<h2>0. OAuth-client-ID</h2>
+<input id="cid" placeholder="…apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false">
+<p>Wordt alleen op dit toestel bewaard. Doorstuur-URI om bij Google in te vullen:<br><code id="ruri"></code></p>
+
+<div id="who">Niet ingelogd</div>
+
+<h2>Inloggen</h2>
+<button id="b1" class="main">1. Inloggen via pop-upvenster</button>
+<button id="b2">2. Inloggen via doorsturen (hele pagina)</button>
+<button id="b3">3. Stil vernieuwen (zonder opnieuw te kiezen)</button>
+
+<h2>Google Drive</h2>
+<button id="b4">4. Testbestand schrijven, teruglezen en wissen</button>
+<button id="b5">5. Afmelden</button>
+
+<pre id="out"></pre>
+<p><a href="./">Terug naar de app</a></p>
+
+<script>
+const $ = id => document.getElementById(id), out = $('out'), t0 = performance.now();
+const log = m => { out.textContent += ((performance.now() - t0) / 1000).toFixed(1).padStart(6) + ' s  ' + m + '\n'; };
+const SCOPE = 'openid email https://www.googleapis.com/auth/drive.file';
+const RURI = location.origin + location.pathname;
+const K = 'rollenroutes.logintest';
+const st = () => { try { return JSON.parse(localStorage.getItem(K)) || {}; } catch (e) { return {}; } };
+const save = o => localStorage.setItem(K, JSON.stringify(Object.assign(st(), o)));
+$('ruri').textContent = RURI;
+$('cid').value = st().cid || '';
+$('cid').onchange = () => save({cid: $('cid').value.trim()});
+const cid = () => { const v = $('cid').value.trim(); if (!v) log('Vul eerst de OAuth-client-ID in (stap 0).'); return v; };
+
+log((navigator.userAgent.match(/Bluefy[^ ]*/) || [navigator.userAgent.slice(0, 70)])[0]);
+
+/* ---------- token bijhouden ---------- */
+function setToken(tok, secs, via) {
+  save({tok, exp: Date.now() + (secs || 3600) * 1000});
+  log(via + ': token ontvangen, geldig ' + Math.round((secs || 3600) / 60) + ' min');
+  whoami();
+}
+function token() { const s = st(); return s.tok && s.exp > Date.now() + 30000 ? s.tok : ''; }
+function showWho(txt) { $('who').textContent = txt; }
+async function whoami() {
+  const t = token();
+  if (!t) { showWho('Niet ingelogd'); return; }
+  try {
+    const r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {headers: {Authorization: 'Bearer ' + t}});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const u = await r.json();
+    showWho('Ingelogd als ' + (u.email || '(geen e-mail)') + ' · nog ' + Math.round((st().exp - Date.now()) / 60000) + ' min geldig');
+    log('Wie ben ik: ' + (u.email || '?'));
+  } catch (e) { showWho('Token bewaard maar werkt niet: ' + e.message); log('Wie ben ik: fout ' + e.message); }
+}
+
+/* ---------- 1 + 3: pop-up via Google Identity Services ---------- */
+let gis = null, client = null, clientId = '', lastVia = '';
+function loadGis() {
+  if (gis) return gis;
+  gis = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => { log('Google-script geladen'); res(); };
+    s.onerror = () => rej(new Error('Google-script niet geladen'));
+    document.head.appendChild(s);
+  });
+  return gis;
+}
+loadGis().catch(e => log(e.message));
+function tokenClient(id) {
+  if (client && clientId === id) return client;
+  clientId = id;
+  client = google.accounts.oauth2.initTokenClient({
+    client_id: id, scope: SCOPE,
+    callback: r => r.error ? log(lastVia + ': fout ' + r.error + ' ' + (r.error_description || '')) : setToken(r.access_token, +r.expires_in, lastVia),
+    error_callback: e => log(lastVia + ': ' + (e.type === 'popup_closed' ? 'venster gesloten zonder inloggen' : e.type === 'popup_failed_to_open' ? 'venster kon niet openen (pop-up geblokkeerd)' : (e.type || '') + ' ' + (e.message || '')))
+  });
+  return client;
+}
+function gisRequest(via, prompt) {
+  const id = cid(); if (!id) return;
+  if (!window.google || !google.accounts) { log(via + ': Google-script nog niet geladen, probeer zo opnieuw'); return; }
+  lastVia = via; log(via + ': venster openen…');
+  try { tokenClient(id).requestAccessToken({prompt, hint: st().email || undefined}); }
+  catch (e) { log(via + ': meteen fout – ' + e.message); }
+}
+$('b1').onclick = () => gisRequest('Test 1 (pop-up)', 'select_account');
+$('b3').onclick = () => gisRequest('Test 3 (stil)', '');
+
+/* ---------- 2: doorsturen (hele pagina) ---------- */
+$('b2').onclick = () => {
+  const id = cid(); if (!id) return;
+  const state = Math.random().toString(36).slice(2);
+  save({state});
+  log('Test 2 (doorsturen): naar Google…');
+  location.href = 'https://accounts.google.com/o/oauth2/v2/auth?' + new URLSearchParams({
+    client_id: id, redirect_uri: RURI, response_type: 'token', scope: SCOPE,
+    include_granted_scopes: 'true', prompt: 'select_account', state
+  });
+};
+if (location.hash.length > 1) {
+  const h = new URLSearchParams(location.hash.slice(1));
+  history.replaceState(null, '', RURI);
+  if (h.get('error')) log('Test 2 (doorsturen): fout ' + h.get('error'));
+  else if (h.get('access_token')) {
+    if (h.get('state') !== st().state) log('Test 2 (doorsturen): let op, state klopt niet');
+    setToken(h.get('access_token'), +h.get('expires_in'), 'Test 2 (doorsturen)');
+  }
+} else whoami();
+
+/* ---------- 4: Drive schrijven / lezen / wissen ---------- */
+$('b4').onclick = async () => {
+  const t = token(); if (!t) { log('Test 4: eerst inloggen'); return; }
+  const H = {Authorization: 'Bearer ' + t};
+  try {
+    const meta = {name: 'rollenroutes-test.txt', mimeType: 'text/plain'};
+    const body = 'Test vanaf ' + navigator.platform + ' om ' + new Date().toLocaleString('nl-BE');
+    const fd = new FormData();
+    fd.append('metadata', new Blob([JSON.stringify(meta)], {type: 'application/json'}));
+    fd.append('file', new Blob([body], {type: 'text/plain'}));
+    let r = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name', {method: 'POST', headers: H, body: fd});
+    if (!r.ok) throw new Error('schrijven HTTP ' + r.status + ' ' + (await r.text()).slice(0, 160));
+    const f = await r.json(); log('Test 4: geschreven "' + f.name + '"');
+    r = await fetch('https://www.googleapis.com/drive/v3/files/' + f.id + '?alt=media', {headers: H});
+    if (!r.ok) throw new Error('lezen HTTP ' + r.status);
+    log('Test 4: teruggelezen: ' + await r.text());
+    r = await fetch('https://www.googleapis.com/drive/v3/files/' + f.id, {method: 'DELETE', headers: H});
+    log(r.ok ? 'Test 4: gewist – Drive werkt' : 'Test 4: wissen mislukt HTTP ' + r.status);
+  } catch (e) { log('Test 4: fout – ' + e.message); }
+};
+
+/* ---------- 5: afmelden ---------- */
+$('b5').onclick = () => {
+  const t = st().tok;
+  if (t && window.google && google.accounts) google.accounts.oauth2.revoke(t, () => log('Test 5: toegang ingetrokken bij Google'));
+  save({tok: '', exp: 0}); showWho('Niet ingelogd'); log('Test 5: afgemeld op dit toestel');
+};
+</script>
+</body>
+</html>
