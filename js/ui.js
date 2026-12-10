@@ -131,18 +131,26 @@ const PROTO = {ftms: 'FTMS', fec: 'Tacx FE-C', sim: 'simulator'};
 const cancelled = e => !e || e.name === 'NotFoundError' || e.name === 'AbortError' || /cancel|annul|chooser|no device selected/i.test(e.message || '');
 function btErr(e, what) {
   const m = String((e && e.message) || e || '').trim();
-  if (m.length > 25 && !/^[\w.]+Error/.test(m)) return m;          // al een eigen, leesbare melding
-  const code = m ? ` (melding van de browser: ${m})` : '';
+  if (/\.$/.test(m) && m.length > 25) return m;                 // al een eigen, volledige uitleg
+  const code = m ? ` (${m})` : '';
   return `${what} lukte niet${code}. Trap even zodat het toestel wakker wordt, sluit andere apps die ermee verbonden zijn (Tacx, Wahoo, Zwift, Garmin) en probeer opnieuw.` +
     (what === 'Verbinden met de trainer' ? ' Lukt het nog niet, kies dan bij Protocol eens Tacx FE-C of FTMS.' : '');
 }
 RR.btErr = btErr;
-$('tConnect').onclick = async () => {
+const connectTrainer = async opts => {
   $('tErr').textContent = '';
-  try { await RR.trainer.connect(); }
-  catch (e) { if (!cancelled(e)) $('tErr').textContent = btErr(e, 'Verbinden met de trainer'); }
+  try { await RR.trainer.connect(opts); }
+  catch (e) { if (!cancelled(e)) { $('tErr').textContent = btErr(e, 'Verbinden met de trainer'); $('tLogBox').open = true; } }
   renderDevices();
 };
+$('tConnect').onclick = () => connectTrainer();
+$('tAll').onclick = () => connectTrainer({all: true});
+$('tLogCopy').onclick = async () => {
+  const t = RR.trainer.log.join('\n');
+  try { await navigator.clipboard.writeText(t); RR.toast('Log gekopieerd.'); }
+  catch (e) { const r = document.createRange(); r.selectNodeContents($('tLog')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); RR.toast('Selecteer en kopieer de tekst.'); }
+};
+RR.on('btlog', L => { $('tLogBox').hidden = !L.length; $('tLog').textContent = L.join('\n'); });
 $('tSim').onclick = () => { $('tErr').textContent = ''; RR.trainer.startSim(); };
 $('tDisc').onclick = () => RR.trainer.disconnect();
 $('hConnect').onclick = async () => {

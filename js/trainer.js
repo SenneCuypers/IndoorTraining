@@ -30,6 +30,22 @@ const st = {
 };
 let device = null, cp = null, fecTx = null, userClosed = false, retries = 0, simTimer = null, simPower = 150;
 
+/* verbindingslog: elke stap met tijd, zodat je ziet waar het misloopt */
+const LOG = [];
+let logT0 = 0;
+function log(msg) {
+  const t = logT0 ? ((performance.now() - logT0) / 1000).toFixed(1) + ' s' : '';
+  LOG.push((t ? t.padStart(6) + '  ' : '') + msg);
+  if (LOG.length > 80) LOG.shift();
+  RR.emit('btlog', LOG);
+}
+const errTxt = e => (e && (e.name && e.name !== 'Error' ? e.name + ': ' : '') + (e.message || '')) || String(e);
+/* voer een stap uit; bij een fout zegt de melding welke stap het was */
+async function step(name, fn) {
+  log(name + '…');
+  try { const r = await fn(); log(name + ': ok'); return r; }
+  catch (e) { log(name + ': MISLUKT – ' + errTxt(e)); const x = new Error(name + ' mislukt: ' + (e && e.message || e)); x.name = e && e.name || 'Error'; throw x; }
+}
 const status = (s, err) => { st.status = s; st.error = err || ''; RR.emit('trainer', st); };
 const data = r => {
   if (r.power != null) st.power = r.power;
@@ -46,7 +62,7 @@ const write = (ch, bytes, withResp = true) => (queue = queue.then(() => {
   if (withResp && ch.writeValueWithResponse) return ch.writeValueWithResponse(bytes);
   if (!withResp && ch.writeValueWithoutResponse) return ch.writeValueWithoutResponse(bytes);
   return ch.writeValue(bytes);
-}).catch(e => console.warn('Schrijven naar trainer mislukt', e)));
+}).catch(e => { console.warn('Schrijven naar trainer mislukt', e); log('Schrijven mislukt: ' + errTxt(e)); }));
 
 /* ---------- FTMS ---------- */
 function parseIndoorBike(dv) {
@@ -66,23 +82,24 @@ function parseIndoorBike(dv) {
   } catch (e) { /* onvolledig pakket: negeren */ }
 }
 async function setupFTMS(gatt) {
-  const s = await gatt.getPrimaryService(FTMS);
+  const s = await step('FTMS-dienst openen', () => gatt.getPrimaryService(FTMS));
   try {                                     // wat kan deze trainer? (Fitness Machine Feature)
     const f = await (await s.getCharacteristic(FTMS_FEAT)).readValue();
     const t = f.getUint32(4, true);
     st.caps = {erg: !!(t & 8), sim: !!(t & 8192), res: !!(t & 4)};
-  } catch (e) { st.caps = {erg: true, sim: true, res: false}; }
-  const ibd = await s.getCharacteristic(FTMS_DATA);
-  cp = await s.getCharacteristic(FTMS_CP);
-  await cp.startNotifications(); // verplicht vóór we opdrachten sturen
+    log('FTMS-mogelijkheden: ' + JSON.stringify(st.caps));
+  } catch (e) { st.caps = {erg: true, sim: true, res: false}; log('FTMS-mogelijkheden niet leesbaar (' + errTxt(e) + '), ga verder'); }
+  const ibd = await step('FTMS-gegevenskanaal', () => s.getCharacteristic(FTMS_DATA));
+  cp = await step('FTMS-bedieningskanaal', () => s.getCharacteristic(FTMS_CP));
+  await step('FTMS-bediening: meldingen aanzetten', () => cp.startNotifications()); // verplicht vóór we opdrachten sturen
   cp.addEventListener('characteristicvaluechanged', e => {
     const v = e.target.value;
     if (v.getUint8(0) === 0x80 && v.byteLength >= 3 && v.getUint8(2) !== 1)
-      console.warn('Trainer weigerde opdracht 0x' + v.getUint8(1).toString(16) + ', resultaat ' + v.getUint8(2));
+      log('Trainer weigerde opdracht 0x' + v.getUint8(1).toString(16) + ', resultaat ' + v.getUint8(2));
   });
   try { const sc = await s.getCharacteristic(FTMS_STATUS); await sc.startNotifications(); } catch (e) {}
   ibd.addEventListener('characteristicvaluechanged', e => parseIndoorBike(e.target.value));
-  await ibd.startNotifications();
+  await step('FTMS-gegevens: meldingen aanzetten', () => ibd.startNotifications());
   await write(cp, new Uint8Array([0x00]));  // Request Control
   await write(cp, new Uint8Array([0x07]));  // Start / Resume
   st.proto = 'ftms';
@@ -124,11 +141,11 @@ function parseANT(dv) {
   } catch (e) {}
 }
 async function setupFEC(gatt) {
-  const s = await gatt.getPrimaryService(FEC);
-  const rx = await s.getCharacteristic(FEC_RX);
-  fecTx = await s.getCharacteristic(FEC_TX);
+  const s = await step('Tacx FE-C-dienst openen', () => gatt.getPrimaryService(FEC));
+  const rx = await step('FE-C-ontvangstkanaal', () => s.getCharacteristic(FEC_RX));
+  fecTx = await step('FE-C-zendkanaal', () => s.getCharacteristic(FEC_TX));
   rx.addEventListener('characteristicvaluechanged', e => parseANT(e.target.value));
-  await rx.startNotifications();
+  await step('FE-C: meldingen aanzetten', () => rx.startNotifications());
   st.proto = 'fec';
   st.caps = {erg: true, sim: true, res: true};
   sendUserFEC();
@@ -155,19 +172,34 @@ async function readBattery(gatt, key) {
 }
 
 /* ---------- verbinden ---------- */
+async function gattConnect() {
+  // iOS laat de eerste poging soms mislukken: één keer opnieuw proberen
+  try { return await step('Verbinden met ' + st.name, () => device.gatt.connect()); }
+  catch (e) {
+    await new Promise(r => setTimeout(r, 800));
+    return step('Verbinden met ' + st.name + ' (2e poging)', () => device.gatt.connect());
+  }
+}
 async function setup() {
   status('connecting');
-  const gatt = await device.gatt.connect();
+  const gatt = await gattConnect();
+  try {
+    const sv = await gatt.getPrimaryServices();
+    log('Diensten: ' + sv.map(x => { const u = x.uuid; return u === '00001826-0000-1000-8000-00805f9b34fb' ? 'FTMS' : u === FEC ? 'Tacx FE-C' : u === '0000180f-0000-1000-8000-00805f9b34fb' ? 'batterij' : u === '0000180d-0000-1000-8000-00805f9b34fb' ? 'hartslag' : u.slice(0, 8); }).join(', '));
+  } catch (e) { log('Lijst met diensten niet beschikbaar (' + errTxt(e) + ')'); }
   const pref = RR.settings.proto || 'auto';
+  log('Protocol: ' + pref);
   let err = null;
   if (pref !== 'fec') {
-    try { await setupFTMS(gatt); } catch (e) { err = e; cp = null; }
+    try { await setupFTMS(gatt); } catch (e) { err = e; cp = null; st.proto = ''; }
   }
   if (!st.proto || (pref === 'fec')) {
     if (pref === 'ftms') throw err || new Error('FTMS niet gevonden');
-    try { await setupFEC(gatt); } catch (e) { throw new Error('Deze trainer spreekt geen FTMS en geen Tacx FE-C. Update de firmware via de app van de fabrikant.'); }
+    try { await setupFEC(gatt); }
+    catch (e) { throw new Error('Deze trainer reageert niet op FTMS of Tacx FE-C (' + ((err && err.message) || e.message) + '). Bekijk het verbindingslog hieronder.'); }
   }
   retries = 0;
+  log('Verbonden via ' + (st.proto === 'ftms' ? 'FTMS' : 'Tacx FE-C'));
   readBattery(gatt, 'battery');
   status('ready');
   reapply();
@@ -178,22 +210,31 @@ function reapply() {
   else if (st.lastGrade) setGrade(st.lastGrade);
 }
 
-async function connect() {
+async function connect(opts = {}) {
   if (!navigator.bluetooth) throw new Error('Deze browser kan geen Bluetooth-toestellen verbinden. Gebruik Bluefy op iPhone/iPad, of Chrome op Android of een computer.');
-  await disconnect();
-  userClosed = false;
-  device = await navigator.bluetooth.requestDevice({
+  LOG.length = 0; logT0 = performance.now();
+  log((navigator.userAgent.match(/Bluefy[^ ]*|CriOS[^ ]*|Chrome\/[\d]+|Version\/[\d.]+ Mobile|Firefox\/[\d]+/) || ['browser'])[0] + (opts.all ? ' · alle toestellen' : ''));
+  // de keuzelijst moet meteen openen (zonder eerst iets anders af te wachten), anders weigeren sommige browsers
+  const req = navigator.bluetooth.requestDevice(opts.all ? {acceptAllDevices: true, optionalServices: [FTMS, FEC, HRS, BAT]} : {
     filters: [
       {services: [FTMS]}, {services: [FEC]},
-      {namePrefix: 'Tacx'}, {namePrefix: 'KICKR'}, {namePrefix: 'Wahoo'},
+      {namePrefix: 'Tacx'}, {namePrefix: 'TACX'}, {namePrefix: 'KICKR'}, {namePrefix: 'Wahoo'},
       {namePrefix: 'Elite'}, {namePrefix: 'DIRETO'}, {namePrefix: 'Direto'}, {namePrefix: 'SUITO'}, {namePrefix: 'Suito'},
       {namePrefix: 'JUSTO'}, {namePrefix: 'ZUMO'}, {namePrefix: 'NEO'}
     ],
     optionalServices: [FTMS, FEC, HRS, BAT]
   });
+  log('Keuzelijst geopend');
+  let dev;
+  try { dev = await req; }
+  catch (e) { log('Keuzelijst: ' + errTxt(e)); throw e; }
+  log('Gekozen: ' + (dev.name || '(geen naam)'));
+  await disconnect();
+  userClosed = false;
+  device = dev;
   st.name = device.name || 'Trainer';
   st.proto = '';
-  const dev = device;
+
   dev.addEventListener('gattserverdisconnected', () => { if (dev === device) onLost(); });
   try { await setup(); }
   catch (e) { status('idle', e.message || String(e)); throw e; }
@@ -290,7 +331,7 @@ function disconnectHR() {
 }
 
 RR.trainer = {
-  st, connect, disconnect, setGrade, setPower, startSim, connectHR, disconnectHR, sendUser: sendUserFEC,
+  st, log: LOG, connect, disconnect, setGrade, setPower, startSim, connectHR, disconnectHR, sendUser: sendUserFEC,
   connected: () => st.status === 'ready' || st.status === 'lost',
   isSim: () => st.proto === 'sim',
   setSimPower: w => { simPower = Math.max(0, Math.min(1500, w)); if (st.proto === 'sim' && st.mode !== 'erg') data({power: simPower, cadence: simPower > 0 ? 88 : 0}); },

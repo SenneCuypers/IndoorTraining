@@ -563,3 +563,9 @@ details.adv summary{cursor:pointer;color:var(--mute);font-weight:600;font-size:1
   .studio{grid-template-rows:auto 70vh 160px auto}
 }
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* verbindingslog */
+.btlog{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+.btlog summary{cursor:pointer;color:var(--mute);font-size:13px}
+.btlog pre{font:12px/1.5 var(--num);color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.btlog .row{gap:8px;flex-wrap:wrap}
