@@ -196,7 +196,7 @@ function renderProps() {
   if (s.t === 'grade') h += '<p class="hint">De trainer bootst deze helling na; jij kiest zelf het tempo.</p>';
   if (s.t === 'free') h += '<p class="hint">Vlakke weg (0%), jij bepaalt het vermogen.</p>';
   if (s.cad) h += '<p class="hint">Cadans is een doel voor jou: de app toont of je erbinnen zit, de trainer stuurt het niet.</p>';
-  h += `<div class="tools"><button class="btn small" id="pLeft"><svg><use href="#i-left"/></svg><span>Eerder</span></button><button class="btn small" id="pRight"><svg><use href="#i-right"/></svg><span>Later</span></button>` +
+  h += `<div class="tools"><button class="btn small" id="wsLeft"><svg><use href="#i-left"/></svg><span>Eerder</span></button><button class="btn small" id="wsRight"><svg><use href="#i-right"/></svg><span>Later</span></button>` +
     `<button class="btn small" id="pDup"><svg><use href="#i-copy"/></svg><span>Dupliceren</span></button>` +
     (s.t !== 'repeat' && !inG ? `<button class="btn small" id="pWrap"><svg><use href="#i-loop"/></svg><span>Herhalen</span></button>` : '') +
     `<button class="btn ghost small danger" id="pDel"><svg><use href="#i-trash"/></svg><span>Verwijderen</span></button></div>`;
@@ -231,8 +231,8 @@ function renderProps() {
       if (to === 'w') x.u = 'w'; else delete x.u;
     });
   });
-  $('pLeft').onclick = () => move(-1);
-  $('pRight').onclick = () => move(1);
+  $('wsLeft').onclick = () => move(-1);
+  $('wsRight').onclick = () => move(1);
   $('pDup').onclick = () => commit(() => { const arr = listOf(WS.sel), k = WS.sel[WS.sel.length - 1]; arr.splice(k + 1, 0, clone(arr[k])); WS.sel = WS.sel.slice(0, -1).concat(k + 1); });
   $('pDel').onclick = () => commit(() => {
     const arr = listOf(WS.sel), k = WS.sel[WS.sel.length - 1]; arr.splice(k, 1);

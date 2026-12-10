@@ -345,8 +345,9 @@ map.on('mouseout', () => { if (hoverM != null && document.body.dataset.view === 
 
 /* ---------- hoogteprofiel ---------- */
 const fig = $('fig'), cv = $('cv'), tip = $('tip');
-let hoverM = null, view = null, riderM = null;
-const PAD = {l: 46, r: 14, t: 30, b: 22};
+let hoverM = null, view = null, riderM = null, compact = false;
+const PAD_N = {l: 46, r: 14, t: 30, b: 22}, PAD_C = {l: 2, r: 2, t: 6, b: 2};
+let PAD = PAD_N;
 function scales() {
   const Wd = fig.clientWidth, H = fig.clientHeight;
   const a = view ? Math.max(0, view[0]) : 0, b = view ? Math.min(A.len, view[1]) : A.len;
@@ -371,7 +372,7 @@ function drawProfile() {
   c.font = NUM; c.fillStyle = mute; c.strokeStyle = line; c.lineWidth = 1;
   const stepH = [10, 20, 50, 100, 200, 250, 500].find(v => (Sc.hi - Sc.lo) / v <= 4) || 1000;
   c.textAlign = 'right'; c.textBaseline = 'middle';
-  for (let h = Math.ceil(Sc.lo / stepH) * stepH; h <= Sc.hi; h += stepH) {
+  if (!compact) for (let h = Math.ceil(Sc.lo / stepH) * stepH; h <= Sc.hi; h += stepH) {
     const y = Math.round(Sc.y(h)) + .5;
     c.beginPath(); c.moveTo(PAD.l, y); c.lineTo(Wd - PAD.r, y); c.stroke();
     c.fillText(h + ' m', PAD.l - 8, y);
@@ -379,7 +380,7 @@ function drawProfile() {
   const lenKm = (Sc.b - Sc.a) / 1000, maxT = Math.max(2, Math.floor((Wd - PAD.l) / 70));
   const stepK = [0.5, 1, 2, 5, 10, 20, 25, 50, 100].find(v => lenKm / v <= maxT) || 200;
   c.textAlign = 'center'; c.textBaseline = 'top';
-  for (let k = Math.ceil(Sc.a / 1000 / stepK) * stepK; k <= Sc.b / 1000 + 1e-9; k += stepK)
+  if (!compact) for (let k = Math.ceil(Sc.a / 1000 / stepK) * stepK; k <= Sc.b / 1000 + 1e-9; k += stepK)
     c.fillText(+k.toFixed(1) + (k === 0 ? '' : ' km'), Sc.x(k * 1000), H - PAD.b + 6);
   const base = Sc.y(Sc.lo);
   for (let px = PAD.l; px < Wd - PAD.r; px++) {
@@ -387,7 +388,7 @@ function drawProfile() {
     c.fillStyle = BANDS[band(A.g[i])].c;
     const y = Sc.y(A.e[i]); c.fillRect(px, y, 1.05, base - y);
   }
-  c.beginPath(); c.strokeStyle = ink; c.lineWidth = 1.4;
+  c.beginPath(); c.strokeStyle = compact ? 'rgba(240,240,231,.5)' : ink; c.lineWidth = compact ? 1 : 1.4;
   for (let px = PAD.l; px <= Wd - PAD.r; px++) { const y = Sc.y(A.e[RR.idxAt(A, Sc.m(px))]); px === PAD.l ? c.moveTo(px, y) : c.lineTo(px, y); }
   c.stroke();
   if ($('rawEle').checked && riderM == null) {           // ruwe hoogte uit het bestand
@@ -408,7 +409,7 @@ function drawProfile() {
   // beklimmingen
   c.textBaseline = 'middle';
   for (const k of climbs) {
-    if (k.b < Sc.a || k.a > Sc.b || (sel && riderM == null)) continue;
+    if (compact || k.b < Sc.a || k.a > Sc.b || (sel && riderM == null)) continue;
     const x0 = Math.max(PAD.l, Sc.x(k.a)), x1 = Math.min(Wd - PAD.r, Sc.x(k.b)), yt = Sc.y(k.top) - 8;
     c.strokeStyle = 'rgba(240,240,231,.35)'; c.lineWidth = 1;
     c.beginPath(); c.moveTo(x0, yt + 4); c.lineTo(x0, yt); c.lineTo(x1, yt); c.lineTo(x1, yt + 4); c.stroke();
@@ -419,12 +420,22 @@ function drawProfile() {
     if (c.roundRect) c.roundRect(cx - tw / 2, ty - 9, tw, 18, 4); else c.rect(cx - tw / 2, ty - 9, tw, 18);
     c.fill(); c.stroke(); c.fillStyle = ink; c.textAlign = 'center'; c.fillText(lbl, cx, ty + 1);
   }
+  if (riderM != null && !compact && Sc.b - Sc.a <= 3500) {      // rijden: helling per 100 m
+    c.font = '600 12px "Geist Mono", ui-monospace, monospace'; c.textAlign = 'center'; c.textBaseline = 'bottom';
+    for (let m0 = Math.ceil(Sc.a / 100) * 100; m0 + 100 <= Sc.b; m0 += 100) {
+      if (Sc.x(m0 + 100) - Sc.x(m0) < 38) break;
+      const e0 = RR.posAt(A, W.pts, m0).ele, e1 = RR.posAt(A, W.pts, m0 + 100).ele, g = e1 - e0;
+      if (Math.abs(g) < .5) continue;
+      c.fillStyle = BANDS[band(g)].c;
+      c.fillText(g.toFixed(1).replace('.', ',') + '%', Sc.x(m0 + 50), Sc.y(Math.max(e0, e1)) - 6);
+    }
+  }
   if (riderM != null) {
     const x = Math.max(PAD.l, Math.min(Wd - PAD.r, Sc.x(riderM)));
     shade(PAD.l, x);
     const y = Sc.y(RR.posAt(A, W.pts, riderM).ele);
-    c.strokeStyle = acc; c.lineWidth = 2; c.beginPath(); c.moveTo(x, PAD.t - 8); c.lineTo(x, base); c.stroke();
-    c.fillStyle = acc; c.strokeStyle = bg; c.lineWidth = 3; c.beginPath(); c.arc(x, y, 7, 0, 7); c.stroke(); c.fill();
+    c.strokeStyle = compact ? ink : acc; c.lineWidth = 2; c.beginPath(); c.moveTo(x, Math.max(0, PAD.t - 8)); c.lineTo(x, base); c.stroke();
+    c.fillStyle = compact ? ink : acc; c.strokeStyle = bg; c.lineWidth = 3; c.beginPath(); c.arc(x, y, compact ? 5 : 7, 0, 7); c.stroke(); c.fill();
   }
   if (hoverM != null && riderM == null) {
     const x = Sc.x(hoverM), i = RR.idxAt(A, hoverM);
@@ -605,6 +616,7 @@ RR.routes = {
   get W() { return W; }, get A() { return A; }, get climbs() { return climbs; },
   get pts() { return W && W.pts; }, get name() { return W && W.name; },
   setView: v => { view = v; drawProfile(); },
+  setCompact: on => { compact = !!on; PAD = on ? PAD_C : PAD_N; drawProfile(); },
   setRider: m => { riderM = m; if (m == null) rider.remove(); drawProfile(); },
   clearSel: () => { sel = null; pick = null; hoverM = null; tip.hidden = true; hoverDot.remove(); if (W) drawMap(false); },
   touch, prepare

@@ -569,3 +569,122 @@ details.adv summary{cursor:pointer;color:var(--mute);font-weight:600;font-size:1
 .btlog summary{cursor:pointer;color:var(--mute);font-size:13px}
 .btlog pre{font:12px/1.5 var(--num);color:var(--mute);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px;margin:8px 0;max-height:220px;overflow:auto;white-space:pre-wrap;word-break:break-word}
 .btlog .row{gap:8px;flex-wrap:wrap}
+
+/* =====================================================================
+ * Ritscherm voor routes: kaart over het hele scherm, waarden zweven erboven.
+ * Swipen wisselt tussen kaart, profiel en cijfers (bolletjes in de profielstrook).
+ * ===================================================================== */
+.lpdots,.pdots,.lctl-r,#lSat{display:none}
+body[data-mode=route] #live{display:block;--glass:rgba(16,21,19,.74);--gline:rgba(240,240,231,.12);--stripH:112px}
+body[data-mode=route] .ltop{display:none}
+body[data-mode=route] .lstage{position:absolute;inset:0}
+body[data-mode=route] #stageProf{padding:0;background:radial-gradient(120% 80% at 50% 0%,#18211c,#0d1210)}
+body[data-mode=route] #stageProf .fig{inset:calc(var(--hudH,110px) + 40px) 16px calc(var(--stripH) + 86px) 8px}
+body[data-mode=route] #live[data-view=data] .lstage{display:block}
+body[data-mode=route] #live[data-view=data] #stageMap{visibility:hidden}
+body[data-mode=route] #live .leaflet-top.leaflet-left{top:50%;transform:translateY(-50%)}
+body[data-mode=route] #live .leaflet-bottom{bottom:calc(var(--stripH) + 80px + var(--safe-b))}
+body[data-mode=route] .glassy,body[data-mode=route] #lPanel,body[data-mode=route] .lstrip,body[data-mode=route] .ccard,
+body[data-mode=route] .lctrl .ctl,body[data-mode=route] .lctrl .adj,body[data-mode=route] .lctrl .simbar,body[data-mode=route] .lctl-r .iconbtn{
+  background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);
+  border:1px solid var(--gline);box-shadow:0 8px 30px rgba(0,0,0,.35)}
+/* waardenbalk bovenaan */
+body[data-mode=route] #lPanel{position:absolute;z-index:700;top:calc(12px + var(--safe-t));left:50%;transform:translateX(-50%);
+  max-width:calc(100% - 24px);display:flex;gap:0;padding:8px 6px;border-radius:18px}
+body[data-mode=route] #lPanel .cell{background:transparent;padding:2px 15px;flex:0 1 auto;min-width:78px}
+body[data-mode=route] #lPanel .cell+.cell{border-left:1px solid var(--gline)}
+body[data-mode=route] #lPanel .cell .lbl{font-size:10px;margin-bottom:4px}
+body[data-mode=route] #lPanel .cell b{font-size:30px;line-height:1;margin-top:0}
+body[data-mode=route] #lPanel .cell .sub{font-size:11px;margin-top:4px}
+body[data-mode=route] #lPanel .cell.pow b{font-size:46px}
+body[data-mode=route] #lPanel .cell .zbar{display:none}
+body[data-mode=route] #cGr{background:var(--gc)!important;border-radius:12px;margin:-3px 4px;padding:5px 15px;color:#1a120c}
+body[data-mode=route] #cGr .lbl,body[data-mode=route] #cGr .sub{color:rgba(26,18,12,.72)}
+body[data-mode=route] #cGr b{color:#1a120c}
+body[data-mode=route] #lPanel #cGr+.cell{border-left:0}
+/* klimkaartje */
+.ccard{position:absolute;right:12px;top:120px;width:260px;z-index:650;border-radius:16px;padding:12px 14px 10px;--cc:var(--line2)}
+.ccard .ce{display:flex;align-items:center;gap:7px;font:700 10px/1.2 var(--ui);letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:0}
+.ccard .cdot{width:8px;height:8px;border-radius:50%;background:var(--cc);flex:none}
+.ccard h3{font:500 22px/1.2 var(--num);letter-spacing:-.02em;margin:6px 0 2px}
+.ccard .cp{font-size:12.5px;color:var(--mute);margin:0}
+.ccard svg{display:block;width:100%;height:46px;margin-top:8px}
+.ccard.soon{border-color:var(--cc)!important;box-shadow:0 0 0 1px var(--cc),0 8px 30px rgba(0,0,0,.35)!important}
+.ccard.soon .ce{color:var(--ink)}
+/* profielstrook onderaan */
+body[data-mode=route] .lstrip{position:absolute;z-index:700;left:12px;right:12px;bottom:calc(12px + var(--safe-b));border-radius:16px;padding:8px 14px 8px}
+body[data-mode=route] .lprog{font-size:12px}
+body[data-mode=route] .lprog .pbar{display:none}
+body[data-mode=route] .lprog .pv:last-child{margin-left:auto}
+body[data-mode=route] #profSlot{height:72px;margin:6px 0 0}
+body[data-mode=route] #live[data-view=prof] .lstrip{padding-bottom:8px}
+.pdots{gap:6px;align-items:center;margin:0 auto;padding:0 8px}
+body[data-mode=route] .pdots{display:flex}
+.pdots button{width:9px;height:9px;padding:0;border-radius:5px;border:0;background:rgba(240,240,231,.3);transition:width .2s}
+.pdots button.on{width:22px;background:var(--ink)}
+.pdots button::after{content:"";position:absolute;inset:-12px -6px}
+.pdots button{position:relative}
+/* bediening, net boven de profielstrook */
+body[data-mode=route] .lctrl{position:absolute;z-index:700;left:12px;right:12px;bottom:calc(var(--stripH) + 22px + var(--safe-b));
+  padding:0;border:0;background:none;pointer-events:none;gap:8px}
+body[data-mode=route] .lctrl>*{pointer-events:auto}
+body[data-mode=route] .lctrl .ctl{min-width:0;height:48px;padding:0 16px;border-radius:14px}
+body[data-mode=route] .lctrl .adj{height:48px;border-radius:14px}
+body[data-mode=route] .lctrl .simbar{height:48px;padding:0 14px;border-radius:14px;margin:0 auto}
+body[data-mode=route] .lctl-r{display:flex;gap:8px;margin-left:auto}
+body[data-mode=route] #lSat{display:flex}
+body[data-mode=route] .lctl-r .iconbtn{width:48px;height:48px;border-radius:14px}
+body[data-mode=route] #stopBtn{margin-left:0}
+body[data-mode=route] .lwarn{top:calc(var(--hudH,110px) + 12px)}
+body[data-mode=route] .lwarn.calm{top:auto;bottom:calc(var(--stripH) + 84px + var(--safe-b))}
+/* pagina 3: grote cijfers */
+body[data-mode=route] #live[data-view=data] #lPanel{top:calc(12px + var(--safe-t));left:12px;right:12px;bottom:calc(var(--stripH) + 84px + var(--safe-b));
+  transform:none;max-width:none;display:grid;grid-template-columns:1.4fr 1fr 1fr;grid-auto-rows:1fr;gap:10px;padding:0;
+  background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none}
+body[data-mode=route] #live[data-view=data] #lPanel .cell{border:1px solid var(--line)!important;background:var(--s1);border-radius:18px;padding:16px 20px;margin:0;justify-content:space-between}
+body[data-mode=route] #live[data-view=data] #lPanel .cell.pow{grid-row:span 2}
+body[data-mode=route] #live[data-view=data] #lPanel .cell b{font-size:clamp(40px,7vw,86px)}
+body[data-mode=route] #live[data-view=data] #lPanel .cell.pow b{font-size:clamp(72px,13vw,170px)}
+body[data-mode=route] #live[data-view=data] #lPanel .cell .lbl{font-size:11px}
+body[data-mode=route] #live[data-view=data] #lPanel .cell .sub{font-size:13px}
+body[data-mode=route] #live[data-view=data] #lPanel .cell .zbar{display:block}
+body[data-mode=route] #live[data-view=data] #cGr{border-color:transparent!important}
+/* telefoon */
+@media (max-width:720px){
+  body[data-mode=route] #live{--stripH:96px}
+  body[data-mode=route] #lPanel{left:8px;right:8px;transform:none;max-width:none;flex-wrap:wrap;padding:6px 4px;top:calc(8px + var(--safe-t))}
+  body[data-mode=route] #lPanel .cell{flex:1 1 30%;min-width:0;padding:4px 10px;border-left:0!important}
+  body[data-mode=route] #lPanel .cell.pow{flex-basis:100%;flex-direction:row;align-items:baseline;flex-wrap:wrap;column-gap:10px}
+  body[data-mode=route] #lPanel .cell.pow .lbl{flex-basis:100%}
+  body[data-mode=route] #lPanel .cell.pow b{font-size:44px}
+  body[data-mode=route] #lPanel .cell b{font-size:24px}
+  body[data-mode=route] #cGr{margin:2px 4px}
+  .ccard{left:8px;right:8px;width:auto;padding:9px 12px 8px}
+  .ccard h3{font-size:18px;margin:3px 0 1px}
+  .ccard svg{height:30px;margin-top:5px}
+  body[data-mode=route] .lstrip{left:8px;right:8px;bottom:calc(8px + var(--safe-b));padding:7px 10px}
+  body[data-mode=route] #profSlot{height:58px}
+  body[data-mode=route] .lctrl{left:8px;right:8px;bottom:calc(var(--stripH) + 16px + var(--safe-b));flex-wrap:nowrap}
+  body[data-mode=route] .lctrl .ctl{padding:0 13px}
+  body[data-mode=route] .lctrl .adj{flex:1}
+  body[data-mode=route] .lctrl .simbar{position:absolute;left:0;right:0;bottom:58px;margin:0}
+  body[data-mode=route] #lSound{display:none}
+  body[data-mode=route] #live[data-view=data] #lPanel{left:8px;right:8px;grid-template-columns:1fr 1fr;grid-auto-rows:auto;gap:8px;bottom:calc(var(--stripH) + 74px + var(--safe-b));overflow:auto}
+  body[data-mode=route] #live[data-view=data] #lPanel .cell{padding:12px 14px}
+  body[data-mode=route] #live[data-view=data] #lPanel .cell.pow{grid-column:span 2;grid-row:auto}
+  body[data-mode=route] #live[data-view=data] #lPanel .cell b{font-size:40px}
+  body[data-mode=route] #live[data-view=data] #lPanel .cell.pow b{font-size:84px}
+}
+/* liggende telefoon: weinig hoogte */
+@media (max-height:520px) and (orientation:landscape){
+  body[data-mode=route] #live{--stripH:72px}
+  body[data-mode=route] #profSlot{height:36px}
+  .ccard{display:none}
+  body[data-mode=route] #lPanel .cell.pow b{font-size:34px}
+  body[data-mode=route] #lPanel .cell b{font-size:22px}
+}
+body[data-mode=route] #live[data-view=prof]{--stripH:30px}
+body[data-mode=route] #live[data-view=data] #lPanel .cell.pow{grid-row:span 3}
+@media (max-width:720px){body[data-mode=route] #live .leaflet-bottom{bottom:calc(var(--stripH) + 72px + var(--safe-b))}}
+body[data-mode=route] #profSlot{overflow:hidden}
+body[data-mode=route] #profSlot .fig{min-height:0}

@@ -11,11 +11,12 @@ RR.emit = (ev, data) => (handlers[ev] || []).forEach(fn => { try { fn(data); } c
 /* ---------- opmaak ---------- */
 RR.BANDS = [
   {max: -3, c: '#6a9cc4', l: 'afdaling'},
-  {max: 3,  c: '#8fbf7f', l: '0–3%'},
-  {max: 6,  c: '#dcc25e', l: '3–6%'},
-  {max: 9,  c: '#e59050', l: '6–9%'},
-  {max: 12, c: '#d65b4b', l: '9–12%'},
-  {max: 99, c: '#a45bb5', l: '12%+'}
+  {max: 1,  c: '#8fbf7f', l: 'vlak'},
+  {max: 3,  c: '#b9cf6a', l: '1–3%'},
+  {max: 5,  c: '#e7c34f', l: '3–5%'},
+  {max: 7,  c: '#ef9440', l: '5–7%'},
+  {max: 10, c: '#e5533d', l: '7–10%'},
+  {max: 99, c: '#b2304a', l: '10%+'}
 ];
 RR.band = g => { const i = RR.BANDS.findIndex(b => g < b.max); return i < 0 ? RR.BANDS.length - 1 : i; };
 RR.bandC = g => RR.BANDS[RR.band(g)].c;

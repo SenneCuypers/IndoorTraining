@@ -4,7 +4,8 @@
 const RR = window.RR, $ = RR.$, Rt = RR.routes, Wk = RR.W;
 const T = () => RR.trainer, S = () => RR.settings;
 
-let ride = null, timer = null, wake = null, follow = true, lastTick = 0, lastPan = 0, lastStore = 0, lastChart = 0, msgT = 0, view = 'map', audio = null;
+let ride = null, timer = null, wake = null, follow = true, lastTick = 0, lastPan = 0, lastStore = 0, lastChart = 0, msgT = 0, view = 'map', sat = false, audio = null;
+let ccKey = '', ccSvgT = 0, ccTop = 0;
 const powBuf = [];
 const fig = $('fig'), profHome = $('profHome'), mapEl = $('map'), mapHome = $('mapHome');
 const lbl = (id, t) => { $(id).querySelector('span').textContent = t; };
@@ -78,7 +79,13 @@ function start(o) {
   lbl('stopBtn', 'Stop'); delete $('stopBtn').dataset.sure;
   $('lMsg').hidden = true; $('pausedTag').hidden = true;
   applyMetrics();
-  setView(o.mode === 'route' ? (view === 'prof' || view === 'data' || view === 'sat' ? view : 'map') : 'chart');
+  if (o.mode === 'route') {
+    // ritscherm voor routes: kaart over het hele scherm; geluid en volledig scherm bij de knoppen onderaan
+    $('lCtlR').append($('lSound'), $('lFull'));
+    Rt.map.dragging.disable();                // één vinger = swipen tussen kaart, profiel en cijfers
+    ccKey = ''; ccTop = 0;
+  }
+  setView(o.mode === 'route' ? (view === 'prof' || view === 'data' ? view : 'map') : 'chart');
   renderAdj(); renderFreeSeg(); renderSim(); renderDev();
   follow = true; $('followBtn').hidden = true;
   $('lFull').hidden = !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
@@ -108,18 +115,48 @@ function applyMetrics() {
   $('lPanel').dataset.n = [...$('lPanel').children].filter(c => !c.hidden).length;
 }
 function setView(v) {
+  if (v === 'sat') { sat = true; v = 'map'; }
   view = v;
   $('live').dataset.view = v;
-  document.querySelectorAll('#lViews button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  document.querySelectorAll('#lViews button').forEach(b => b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'sat' && sat && v === 'map')));
+  document.querySelectorAll('#lDots button').forEach(b => b.classList.toggle('on', b.dataset.p === v));
+  $('cCard').hidden = !(ride && ride.mode === 'route' && v === 'map');
   if (ride && ride.mode === 'route') {
     if (mapEl.parentNode !== $('stageMap')) $('stageMap').appendChild(mapEl);
-    const target = v === 'prof' ? $('stageProf') : $('profSlot');
+    const big = v === 'prof', target = big ? $('stageProf') : $('profSlot');
     if (fig.parentNode !== target) target.appendChild(fig);
-    Rt.setTiles(v === 'sat' ? 'sat' : S().mapStyle === 'sat' ? 'dark' : S().mapStyle);
+    Rt.setCompact(!big);
+    Rt.setTiles(sat ? 'sat' : S().mapStyle === 'sat' ? 'dark' : S().mapStyle);
+    lbl('lSat', sat ? 'Kaart' : 'Satelliet');
+    ccTop = 0;
     setTimeout(() => { Rt.map.invalidateSize(); Rt.drawProfile(); }, 40);
   }
   drawChart(true);
 }
+/* routes: swipen (of de bolletjes, of pijltjestoetsen) wisselt tussen kaart, profiel en cijfers */
+const PAGES = ['map', 'prof', 'data'];
+function page(d) {
+  if (!ride || ride.mode !== 'route') return;
+  const i = clamp(PAGES.indexOf(view) + d, 0, PAGES.length - 1);
+  if (PAGES[i] !== view) { setView(PAGES[i]); render(performance.now()); }
+}
+$('lDots').addEventListener('click', ev => { const b = ev.target.closest('[data-p]'); if (b && ride) { setView(b.dataset.p); render(performance.now()); } });
+$('lSat').onclick = () => { sat = !sat; setView('map'); render(performance.now()); };
+let sw = null;
+$('live').addEventListener('pointerdown', ev => {
+  if (!ride || ride.mode !== 'route' || !ev.isPrimary || ev.target.closest('button,input,.adj,.lctrl')) { sw = null; return; }
+  sw = {x: ev.clientX, y: ev.clientY, t: performance.now()};
+}, true);
+$('live').addEventListener('pointerup', ev => {
+  if (!sw) return;
+  const dx = ev.clientX - sw.x, dy = ev.clientY - sw.y, dt = performance.now() - sw.t; sw = null;
+  if (Math.abs(dx) > 60 && Math.abs(dx) > 1.6 * Math.abs(dy) && dt < 800) page(dx < 0 ? 1 : -1);
+}, true);
+$('live').addEventListener('pointercancel', () => { sw = null; }, true);
+addEventListener('keydown', ev => {
+  if (!ride || ride.mode !== 'route' || $('donedlg').open) return;
+  if (ev.key === 'ArrowRight') page(1); else if (ev.key === 'ArrowLeft') page(-1);
+});
 $('lViews').addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b && ride) { setView(b.dataset.v); if (ride.mode === 'route') render(performance.now()); } });
 function renderAdj() {
   if (!ride) return;
@@ -296,27 +333,31 @@ function render(now) {
   $('iZbar').style.width = Math.min(100, p3 / (ftp * 1.5) * 100) + '%';
   $('iCad').textContent = cad != null ? Math.round(cad) : '–';
   $('iHr').textContent = hr ? Math.round(hr) : '–';
-  $('iHrSub').textContent = hr && S().hrmax ? Math.round(hr / S().hrmax * 100) + '% max' : 'bpm';
+  $('iHrSub').textContent = ride.hrN ? 'bpm · gem ' + Math.round(ride.hrSum / ride.hrN) : 'bpm';
   $('iSpd').textContent = RR.n1(ride.v * 3.6);
   $('iTime').textContent = RR.fmtTime(ride.elapsed);
   $('iDist').textContent = fmtKm(ride.m);
   let tgt = null, cadT = null;
   if (ride.mode === 'route') {
     const R = ride.A, pos = RR.posAt(R, ride.pts, ride.m);
-    $('iGr').textContent = RR.n1(pos.g);
+    $('iGr').textContent = RR.n1(pos.g) + '%';
     $('cGr').style.setProperty('--gc', RR.bandC(pos.g));
     const ahead = Math.min(500, R.len - ride.m);
-    $('iGrSub').textContent = ahead > 50 ? `% · daarna ${RR.pct((RR.posAt(R, ride.pts, ride.m + ahead).ele - pos.ele) / ahead * 100)}` : '%';
+    $('iGrSub').textContent = ahead > 50 ? `daarna ${RR.pct((RR.posAt(R, ride.pts, ride.m + ahead).ele - pos.ele) / ahead * 100)}` : 'tot de finish';
     $('iDistSub').textContent = 'van ' + RR.km(R.len);
-    $('iTimeSub').textContent = '';
+    const avgV = ride.elapsed > 60 ? ride.m / ride.elapsed : 0;
+    $('iTimeSub').textContent = avgV > 1 ? 'nog ±' + RR.fmtDur((R.len - ride.m) / avgV) : '';
     const upLeft = Math.max(0, ride.cum[R.n - 1] - ride.cum[RR.idxAt(R, ride.m)]);
     $('pDone').innerHTML = `<b>${RR.km(ride.m)}</b> · +${Math.round(ride.up)} m`;
     $('pLeft').innerHTML = `nog <b>${fmtLeft(R.len - ride.m)}</b> · +${Math.round(upLeft)} m`;
     $('pBar').style.width = (ride.m / R.len * 100).toFixed(2) + '%';
-    climbMsg(pos);
+    // waardenbalk kan van hoogte veranderen (telefoon): klimkaartje en profiel eronder plaatsen
+    const hudH = view === 'data' ? 0 : $('lPanel').offsetTop + $('lPanel').offsetHeight;
+    if (hudH && Math.abs(hudH - ccTop) > 1) { ccTop = hudH; $('live').style.setProperty('--hudH', hudH + 'px'); $('cCard').style.top = hudH + 10 + 'px'; if (view === 'prof') setTimeout(() => Rt.drawProfile(), 0); }
+    climbCard(pos, now);
     Rt.rider.setLatLng([pos.lat, pos.lon]);
     if (follow && now - lastPan > 1000 && view !== 'data' && view !== 'prof') { lastPan = now; Rt.map.panTo([pos.lat, pos.lon], {animate: true, duration: .6}); }
-    Rt.setView(view === 'prof' ? [ride.m - 1000, ride.m + 9000] : [ride.m - 500, ride.m + 4500]);
+    Rt.setView(view === 'prof' ? [ride.m - 200, ride.m + 2000] : null);
     Rt.setRider(ride.m);
   } else if (ride.mode === 'workout') {
     const s = curSeg(), into = ride.elapsed - s.t0, nx = ride.fl[s.i + 1];
@@ -341,7 +382,7 @@ function render(now) {
     const tol = Math.max(8, tgt * .05);
     pw.dataset.fb = ride.cd > 0 || ride.paused || p3 === 0 && tgt === 0 ? '' : p3 < tgt - tol ? 'low' : p3 > tgt + tol ? 'high' : 'ok';
     $('iPowSub').textContent = 'doel ' + Math.round(tgt) + ' W';
-  } else { pw.dataset.fb = ''; $('iPowSub').textContent = 'watt'; }
+  } else { pw.dataset.fb = ''; $('iPowSub').textContent = ride.pN ? 'watt · gem ' + Math.round(ride.pSum / ride.pN) : 'watt'; }
   const cc = $('cCad');
   if (cadT) {
     cc.dataset.fb = cad == null || ride.cd > 0 ? '' : cad < cadT[0] ? 'low' : cad > cadT[1] ? 'high' : 'ok';
@@ -350,19 +391,51 @@ function render(now) {
   $('pausedTag').hidden = !ride.paused;
   if (now - lastChart > 1000) { lastChart = now; drawChart(); }
 }
-function climbMsg(pos) {
-  const m = ride.m;
-  const onC = ride.climbs.find(k => m >= k.a && m < k.b);
-  const nextC = ride.climbs.find(k => k.a > m && k.a - m < 3000);
+/* klimkaartje: altijd zichtbaar op de kaart – volgende klim, klim bezig, of geen klimmen meer */
+function climbCard(pos, now) {
+  const m = ride.m, card = $('cCard');
+  if (card.hidden) return;
+  const onC = ride.climbs.find(k => m >= k.a && m < k.b), nextC = onC ? null : ride.climbs.find(k => k.a > m);
+  const k = onC || nextC, c = k ? RR.bandC(k.avg) : 'var(--line2)';
+  card.style.setProperty('--cc', c);
+  card.classList.toggle('on', !!onC);
+  card.classList.toggle('soon', !!nextC && nextC.a - m <= 500);
   if (onC) {
-    const c = RR.bandC(onC.avg);
-    showMsg(`<p class="eyebrow"><i class="cdot" style="background:${c}"></i>Beklimming ${onC.nr}</p><h3>nog ${fmtLeft(onC.b - m)}</h3>` +
-      `<p>nog ${Math.max(0, Math.round(onC.top - pos.ele))} hm · gem. ${RR.pct(onC.avg)} · max ${RR.pct(onC.max)}</p>` +
-      `<div class="cprog" style="--cc:${c}"><i style="width:${((m - onC.a) / onC.len * 100).toFixed(1)}%"></i></div>`, 1e9);
+    $('ccE').innerHTML = `<i class="cdot"></i>Beklimming ${onC.nr} · bezig`;
+    $('ccH').textContent = `nog ${fmtLeft(onC.b - m)}`;
+    $('ccP').textContent = `nog ${Math.max(0, Math.round(onC.top - pos.ele))} hm · gem. ${RR.pct(onC.avg)} · max ${RR.pct(onC.max)}`;
   } else if (nextC) {
-    showMsg(`<p class="eyebrow"><i class="cdot" style="background:${RR.bandC(nextC.avg)}"></i>Beklimming ${nextC.nr} over ${fmtLeft(nextC.a - m)}</p>` +
-      `<h3>${RR.km(nextC.len)} aan ${RR.pct(nextC.avg)}</h3><p>+${Math.round(nextC.gain)} m · max ${RR.pct(nextC.max)}</p>`, 1e9);
-  } else $('lMsg').hidden = true;
+    const soon = nextC.a - m <= 500;
+    $('ccE').innerHTML = `<i class="cdot"></i>${soon ? `Beklimming ${nextC.nr} begint over ${fmtLeft(nextC.a - m)}` : `Volgende beklimming over ${fmtLeft(nextC.a - m)}`}`;
+    $('ccH').textContent = `${RR.km(nextC.len)} aan ${RR.pct(nextC.avg)}`;
+    $('ccP').textContent = `+${Math.round(nextC.gain)} m · max ${RR.pct(nextC.max)}`;
+  } else {
+    $('ccE').innerHTML = `<i class="cdot"></i>${ride.climbs.length ? 'Geen beklimmingen meer' : 'Geen beklimmingen op deze route'}`;
+    $('ccH').textContent = `nog ${fmtLeft(ride.len - m)}`;
+    $('ccP').textContent = `tot de finish · +${Math.round(Math.max(0, ride.cum[ride.A.n - 1] - ride.cum[RR.idxAt(ride.A, m)]))} m`;
+  }
+  // mini-profiel: opnieuw tekenen bij een andere klim, en de positie hoogstens 1× per seconde
+  const key = k ? 'k' + k.nr : 'end';
+  if (key !== ccKey || now - ccSvgT > 1000) { ccKey = key; ccSvgT = now; card.querySelector('svg').innerHTML = miniProfile(k, m); }
+}
+function miniProfile(k, m) {
+  const A = ride.A, Wd = 240, H = 46;
+  let a, b;
+  if (k) { const pad = Math.max(150, k.len * .15); a = Math.max(0, k.a - pad); b = Math.min(ride.len, k.b + pad * .6); }
+  else { a = m; b = ride.len; if (b - a < 200) a = Math.max(0, b - 200); }
+  const n = 60, E = [], G = [];
+  for (let j = 0; j < n; j++) { const i = RR.idxAt(A, a + (b - a) * j / (n - 1)); E.push(A.e[i]); G.push(A.g[i]); }
+  const lo = Math.min(...E) - 3, hi = Math.max(...E) + 3, X = j => j / (n - 1) * Wd, Y = e => H - (e - lo) / Math.max(10, hi - lo) * (H - 3);
+  let svg = '';
+  for (let j = 1; j < n; j++) {
+    const inC = !k || (a + (b - a) * j / (n - 1) >= k.a && a + (b - a) * (j - 1) / (n - 1) <= k.b);
+    svg += `<path d="M${X(j - 1).toFixed(1)},${H} L${X(j - 1).toFixed(1)},${Y(E[j - 1]).toFixed(1)} L${X(j).toFixed(1)},${Y(E[j]).toFixed(1)} L${X(j).toFixed(1)},${H}Z" fill="${RR.bandC(G[j])}" opacity="${inC ? .95 : .35}"/>`;
+  }
+  if (m >= a && m <= b) {
+    const x = (m - a) / (b - a) * Wd;
+    svg += `<line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="0" y2="${H}" stroke="#f0f0e7" stroke-width="2" vector-effect="non-scaling-stroke"/>`;
+  }
+  return svg;
 }
 
 /* grafiek op het ritscherm: workout = schema + gereden vermogen; vrij = vermogen van de laatste 10 min */
@@ -532,6 +605,9 @@ $('donedlg').addEventListener('close', () => {
   $('live').hidden = true;
   if (mapEl.parentNode !== mapHome) mapHome.appendChild(mapEl);
   if (fig.parentNode !== profHome) profHome.appendChild(fig);
+  $('live').querySelector('.ltop').append($('lSound'), $('lFull'));
+  Rt.map.dragging.enable();
+  Rt.setCompact(false);
   Rt.rider.remove(); Rt.setRider(null); Rt.setView(null);
   Rt.setTiles(S().mapStyle);
   setTimeout(() => { Rt.map.invalidateSize(); Rt.refit(); Rt.drawProfile(); }, 60);

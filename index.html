@@ -38,6 +38,7 @@
   <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.5-5zM2.5 12.5 12 17.5l9.5-5M2.5 16.5 12 21.5l9.5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
   <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.8l-5.4 2.9 1.2-5.9-4.4-4.1 6-.7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
@@ -234,6 +235,7 @@
     <div id="stageProf"></div>
     <canvas id="woCv"></canvas>
     <div class="lmsg" id="lMsg" hidden></div>
+    <div class="ccard" id="cCard" hidden><p class="ce" id="ccE"></p><h3 id="ccH"></h3><p class="cp" id="ccP"></p><svg id="ccSvg" viewBox="0 0 240 46" preserveAspectRatio="none" aria-hidden="true"></svg></div>
     <button id="followBtn" class="btn small float" hidden>Volg mij</button>
     <p class="lwarn" id="connWarn" hidden>Verbinding met de trainer verloren – opnieuw verbinden…</p>
     <p class="lwarn calm" id="pausedTag" hidden>Gepauzeerd</p>
@@ -250,7 +252,7 @@
     <div class="cell" data-m="dist"><span class="lbl">Afstand</span><b id="iDist">0,00</b><span class="sub" id="iDistSub">km</span></div>
   </div>
   <div class="lstrip" id="lStrip">
-    <div class="lprog"><span class="pv" id="pDone"></span><div class="pbar"><i id="pBar"></i></div><span class="pv" id="pLeft"></span></div>
+    <div class="lprog"><span class="pv" id="pDone"></span><div class="pbar"><i id="pBar"></i></div><span class="pdots" id="lDots" role="tablist" aria-label="Weergave"><button data-p="map" aria-label="Kaart"></button><button data-p="prof" aria-label="Profiel"></button><button data-p="data" aria-label="Cijfers"></button></span><span class="pv" id="pLeft"></span></div>
     <div id="profSlot"></div>
   </div>
   <div class="lctrl">
@@ -258,6 +260,7 @@
     <div class="adj" id="adj"><button id="adjMinus" aria-label="Lager">−</button><div><b id="adjVal">50%</b><small id="adjLbl">moeilijkheid</small></div><button id="adjPlus" aria-label="Hoger">+</button></div>
     <div class="seg" id="lFree"><button data-fm="erg">Vermogen</button><button data-fm="sim">Helling</button></div>
     <div class="simbar" id="simbar" hidden><span class="meta">Simulator</span><input id="simPow" type="range" min="0" max="600" step="5" aria-label="Vermogen simulator"><output id="simOut"></output></div>
+    <span class="lctl-r" id="lCtlR"><button id="lSat" class="ctl" aria-label="Satelliet of kaart" title="Satelliet of kaart"><svg><use href="#i-layers"/></svg><span>Satelliet</span></button></span>
     <button id="stopBtn" class="ctl danger" aria-label="Stop"><svg><use href="#i-stop"/></svg><span>Stop</span></button>
   </div>
 </section>
