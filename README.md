@@ -1,14 +1,23 @@
 # Rollenroutes
 
-Rijd je eigen GPX-routes op je smart trainer, vanaf je iPhone, iPad, Android-toestel of computer.
+Rijd je eigen GPX-routes en gestructureerde trainingen op je smart trainer, vanaf je iPhone, iPad, Android-toestel of computer.
 
-- GPX-routes laden, bekijken op de kaart (ingekleurd per helling) met hoogteprofiel
-- Routes inkorten of een stuk eruit knippen, en opnieuw downloaden als GPX
+**Routes**
+- GPX-routes laden, bekijken op de kaart (donker, topografisch of satelliet) met een hoogteprofiel ingekleurd per helling
+- Routestudio: een stuk selecteren op het profiel of de kaart, inkorten, eruit knippen, dupliceren, omdraaien of als ronde herhalen, met ongedaan maken en opnieuw
+- Hoogtedata worden automatisch opgekuist (uitschieters weg, afgevlakt); de ruwe hoogte kan je nog tonen
+- Beklimmingen, geschatte rijtijd en moeilijkheidsgraad per route
+- Gedeelde map in **Google Drive**: iedereen ziet dezelfde routes, submappen worden collecties
+
+**Workouts**
+- 12 kant-en-klare trainingen (duur, sweet spot, drempel, VO2max, cadans, hellingrepetities)
+- Workoutstudio om zelf blokken, herhalingen en cadansdoelen samen te stellen
+- Trainer in **ERG-modus** (vast vermogen) of op helling; import en export van **.zwo** (Zwift-formaat)
+
+**Rijden**
 - Verbinden met **Tacx Neo / Flux / Flow Smart**, **Wahoo KICKR / KICKR Core / Snap**, **Elite Direto / Suito / Justo** (Bluetooth FTMS, met Tacx FE-C als reserve) en een Bluetooth-hartslagband
-- De trainer volgt de helling van de route; je virtuele snelheid wordt berekend uit je vermogen, gewicht en helling
-- Moeilijkheid instelbaar (zoals "trainer difficulty" in andere apps)
-- Je rit opslaan als TCX-bestand voor Strava, Garmin Connect, intervals.icu …
-- Gedeelde routes voor je vrienden via een Google Drive-map (of de map `routes/` op GitHub)
+- Vrij rijden op vast vermogen of vaste helling
+- Je rit opslaan als TCX-bestand voor Strava, Garmin Connect, intervals.icu …; een rit die onderbroken werd, kan je nadien nog opslaan
 - Simulator om alles te proberen zonder trainer
 
 Alles is gratis: geen account, geen server, geen App Store.
@@ -23,7 +32,7 @@ Alles is gratis: geen account, geen server, geen App Store.
    - Kies **Public** (GitHub Pages is gratis voor publieke repositories)
    - Klik **Create repository**.
 3. Klik op **uploading an existing file** en sleep **de inhoud** van deze map erin
-   (`index.html`, `manifest.webmanifest`, `README.md` en de mappen `css`, `js`, `lib`, `icons`, `routes`).
+   (`index.html`, `manifest.webmanifest`, `README.md` en de mappen `css`, `js`, `lib`, `icons`, `fonts`).
    Tip: sleep de mappen mee, GitHub behoudt dan de mapstructuur.
    Klik onderaan op **Commit changes**.
 4. Ga naar **Settings** → **Pages**.
@@ -31,7 +40,7 @@ Alles is gratis: geen account, geen server, geen App Store.
 5. Na een minuut staat je app op:
    **`https://JOUWNAAM.github.io/rollenroutes/`**
 
-Die link deel je met je vrienden.
+Die link deel je met je vrienden. (Deze versie staat op **https://sennecuypers.github.io/IndoorTraining/**.)
 
 ## 2. Gebruiken op iPhone of iPad
 
@@ -39,8 +48,8 @@ Safari en Chrome op iPhone/iPad laten geen Bluetooth-verbinding met een trainer 
 
 1. Installeer de gratis app **Bluefy – Web BLE Browser** uit de App Store.
 2. Open je link (`https://JOUWNAAM.github.io/rollenroutes/`) in Bluefy.
-3. Tik op **Trainer verbinden** → **Trainer zoeken** en kies je trainer.
-4. Kies een route en tik op **Start rit**.
+3. Tik rechtsboven op **Geen trainer** → **Trainer zoeken** en kies je trainer.
+4. Kies een route en tik op **Rijden**, of kies een workout en tik op **Starten**.
 
 Op **Android** gebruik je gewoon **Chrome**. Via het menu → *Toevoegen aan startscherm* krijg je een app-icoon.
 
@@ -59,7 +68,7 @@ Op **Android** gebruik je gewoon **Chrome**. Via het menu → *Toevoegen aan sta
 
 ## 4. Routes delen met vrienden via Google Drive
 
-Je maakt één gedeelde Drive-map. Iedereen die de app opent, ziet de GPX-bestanden uit die map onder **Gedeelde routes**. Je vrienden zetten er zelf routes in met de gewone Google Drive-app.
+Je maakt één gedeelde Drive-map. Iedereen die de app opent, ziet de GPX-bestanden uit die map in de routebibliotheek. Submappen (bijvoorbeeld `België`, `Frankrijk`) worden collecties. `.zwo`-bestanden in de map verschijnen als gedeelde workouts. Je vrienden zetten er zelf routes in met de gewone Google Drive-app.
 
 ### 4a. De gedeelde map maken (2 minuten)
 
@@ -84,15 +93,18 @@ De app heeft een sleutel nodig om de inhoud van de map te mogen opvragen. Je hoe
 
 ### 4c. Beide in de app zetten
 
-1. Open op GitHub het bestand **js/config.js** en klik op het potloodje (bewerken).
-2. Vul in:
-   ```js
-   window.RR.config = {
-     driveFolder: 'https://drive.google.com/drive/folders/1AbC...',   // je link uit stap 4a
-     googleApiKey: 'AIza...'                                         // je sleutel uit stap 4b
-   };
-   ```
-3. **Commit changes**. Na een minuut toont de app je Drive-routes, en een knop **Open de gedeelde map in Google Drive**.
+**Eenvoudigst (per toestel):** open de app → **Instellingen** (tandwiel) → **Bibliotheek**, plak de link van de map en de API-sleutel. De routes verschijnen meteen.
+
+**Voor iedereen tegelijk:** open op GitHub het bestand **js/config.js**, klik op het potloodje en vul in:
+
+```js
+window.RR.config = {
+  driveFolder: 'https://drive.google.com/drive/folders/1AbC...',   // je link uit stap 4a
+  googleApiKey: 'AIza...'                                         // je sleutel uit stap 4b
+};
+```
+
+Na **Commit changes** ziet iedereen die de app opent de gedeelde map, zonder iets in te stellen.
 
 ### Routes toevoegen
 
@@ -103,21 +115,24 @@ De app heeft een sleutel nodig om de inhoud van de map te mogen opvragen. Je hoe
 
 > **Is de sleutel geheim?** Hij staat zichtbaar in de code, maar door de beperkingen uit stap 5 werkt hij alleen vanaf jouw github.io-adres en alleen om openbaar gedeelde Drive-bestanden te lezen. Niemand kan er iets mee wijzigen of je andere bestanden mee zien.
 
-### Wil je zonder Google Drive werken?
+### Cache
 
-Laat `js/config.js` leeg en zet GPX-bestanden in de map **routes/** van je GitHub-repository (**Add file → Upload files**). Die verschijnen dan ook onder Gedeelde routes. Met `routes/index.json` kun je ze een mooiere naam geven:
+De app bewaart de routes uit Drive op je toestel, zodat ze ook werken met een slechte verbinding. Via **Instellingen → Bibliotheek → Cache wissen** lees je alles opnieuw in.
 
-```json
-[{"file": "kwaremont.gpx", "name": "Kwaremont + Paterberg"}]
-```
+## 5. Workouts
 
-## 5. Je rit naar Strava
+- Kies een workout onder **Workouts** en tik op **Starten**. De trainer zet zelf het juiste vermogen (ERG). Met **−/+** maak je de hele training lichter of zwaarder.
+- **Nieuwe workout** of **Bewerken** opent de workoutstudio: voeg blokken toe (opwarmen, constant, herstel, oplopend, helling, vrij), sleep aan de rechterrand van een blok om de duur te wijzigen, of groepeer blokken in een herhaling.
+- Workouts uit Zwift of andere apps importeer je als **.zwo**-bestand; je eigen workouts exporteer je ook zo.
+- Je FTP vul je in bij **Instellingen → Renner**. Alle vermogens worden daaruit berekend.
 
-Na de rit tik je op **Opslaan voor Strava / Garmin (TCX)**.
+## 6. Je rit naar Strava
+
+Na de rit tik je op **Exporteer activiteit als TCX**.
 - Op iPhone/iPad opent het deelmenu: kies **Bewaar in Bestanden**.
 - Upload het bestand op **strava.com → Upload activiteit → Bestand** en zet het type op **Virtuele rit**.
 
-Valt de app onverwacht uit? De rit wordt elke 30 seconden bewaard: onder **Laatste rit** kun je hem nog opslaan.
+Valt de app onverwacht uit? De rit wordt elke 15 seconden bewaard: bovenaan de routebibliotheek verschijnt dan een melding waarmee je hem nog kan opslaan.
 
 ---
 
@@ -125,15 +140,23 @@ Valt de app onverwacht uit? De rit wordt elke 30 seconden bewaard: onder **Laats
 
 | Bestand | Inhoud |
 |---|---|
-| `js/config.js` | Link naar de gedeelde Drive-map en de Google API-sleutel |
-| `js/geo.js` | GPX inlezen, afstand/hoogte/helling berekenen, GPX- en TCX-export |
-| `js/trainer.js` | Bluetooth: FTMS (0x1826), Tacx FE-C over BLE, hartslag (0x180D), simulator |
-| `js/app.js` | Routelijst, kaart (Leaflet), hoogteprofiel, inkorten/knippen, gedeelde routes (Drive + GitHub) |
-| `js/ride.js` | Ritmodus: natuurkundig model, helling naar de trainer, dashboard, opslaan |
+| `js/config.js` | Standaardlink naar de gedeelde Drive-map en de Google API-sleutel (mag leeg blijven) |
+| `js/geo.js` | GPX inlezen, hoogte opkuisen, helling, beklimmingen, rijtijdschatting, bewerkingen, GPX- en TCX-export |
+| `js/store.js` | Opslag op het toestel (IndexedDB) |
+| `js/trainer.js` | Bluetooth: FTMS (0x1826), Tacx FE-C over BLE, hartslag (0x180D), simulator; helling- en ERG-modus |
+| `js/workout.js` | Workoutmodel, ingebouwde workouts, .zwo-import/-export |
+| `js/drive.js` | De gedeelde Google Drive-map lezen (met submappen) |
+| `js/ui.js` | Navigatie, instellingen, dialogen |
+| `js/routes.js` | Routebibliotheek en routestudio (kaart, profiel, bewerken) |
+| `js/workouts.js` | Workoutbibliotheek en workoutstudio |
+| `js/ride.js` | Rijden: natuurkundig model, helling/vermogen naar de trainer, dashboard, opslaan |
+
+Meer achtergrond (ontwerpkeuzes, wat nog niet getest is, volgende stappen) staat in `PROJECT_UPGRADE.md`.
 
 - **Naar de trainer**: FTMS-opdracht *Set Indoor Bike Simulation Parameters* (0x11) met helling, rolweerstand (0,004) en windweerstand; bij Tacx FE-C pagina 51 (helling) en pagina 55 (gewicht).
 - **Van de trainer**: vermogen, cadans en snelheid uit *Indoor Bike Data* (0x2AD2) of FE-C-pagina's 16 en 25.
 - **Virtuele snelheid**: vermogen = (zwaartekracht + rolweerstand + luchtweerstand) × snelheid, met CdA 0,32 m².
-- De helling wordt maximaal 1× per seconde gestuurd en enkel als ze minstens 0,2% verandert.
+- **ERG**: FTMS *Set Target Power* (0x05) of FE-C pagina 49.
+- De helling wordt maximaal 1× per seconde gestuurd en enkel als ze minstens 0,2% verandert; overgangen worden geleidelijk gemaakt.
 
-Kaart: © OpenStreetMap-bijdragers, CARTO, Esri, OpenTopoMap. Kaartbibliotheek: Leaflet (BSD-2-licentie, `lib/leaflet/LICENSE`).
+Kaart: © OpenStreetMap-bijdragers, CARTO, Esri, OpenTopoMap. Kaartbibliotheek: Leaflet (BSD-2-licentie, `lib/leaflet/LICENSE`). Lettertypes: Manrope en Geist Mono (SIL Open Font License, `fonts/`).

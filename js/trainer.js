@@ -14,16 +14,19 @@ const FTMS = 0x1826, FTMS_DATA = 0x2ad2, FTMS_CP = 0x2ad9, FTMS_STATUS = 0x2ada;
 const FEC = '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e';
 const FEC_RX = '6e40fec2-b5a3-f393-e0a9-e50e24dcca9e'; // trainer -> app
 const FEC_TX = '6e40fec3-b5a3-f393-e0a9-e50e24dcca9e'; // app -> trainer
-const HRS = 0x180d, HRM = 0x2a37;
+const HRS = 0x180d, HRM = 0x2a37, FTMS_FEAT = 0x2acc, BAT = 0x180f, BAT_LVL = 0x2a19;
 
-const CRR = 0.004, CDA = 0.32, RHO = 1.225;
+const RHO = 1.225;
+const CRR = () => +(RR.settings && RR.settings.crr) || 0.004, CDA = () => +(RR.settings && RR.settings.cda) || 0.32;
 
 const st = {
   status: 'idle',      // idle | connecting | ready | lost | sim
   name: '', proto: '', // 'ftms' | 'fec' | 'sim'
   power: 0, cadence: null, speed: null, hr: null, ts: 0,
   hrDev: null, hrBpm: null, hrTs: 0, hrName: '',
-  lastGrade: 0, error: ''
+  lastGrade: 0, error: '',
+  mode: 'sim', target: null,         // sim = helling volgen, erg = vast vermogen
+  caps: null, battery: null, hrBattery: null, simCad: null
 };
 let device = null, cp = null, fecTx = null, userClosed = false, retries = 0, simTimer = null, simPower = 150;
 
@@ -64,6 +67,11 @@ function parseIndoorBike(dv) {
 }
 async function setupFTMS(gatt) {
   const s = await gatt.getPrimaryService(FTMS);
+  try {                                     // wat kan deze trainer? (Fitness Machine Feature)
+    const f = await (await s.getCharacteristic(FTMS_FEAT)).readValue();
+    const t = f.getUint32(4, true);
+    st.caps = {erg: !!(t & 8), sim: !!(t & 8192), res: !!(t & 4)};
+  } catch (e) { st.caps = {erg: true, sim: true, res: false}; }
   const ibd = await s.getCharacteristic(FTMS_DATA);
   cp = await s.getCharacteristic(FTMS_CP);
   await cp.startNotifications(); // verplicht vóór we opdrachten sturen
@@ -84,8 +92,14 @@ function gradeFTMS(g) {
   b.setUint8(0, 0x11);                                  // Set Indoor Bike Simulation Parameters
   b.setInt16(1, 0, true);                               // wind 0 m/s
   b.setInt16(3, Math.round(g * 100), true);             // helling, 0,01%
-  b.setUint8(5, Math.round(CRR * 10000));               // rolweerstand, 0,0001
-  b.setUint8(6, Math.round(0.5 * RHO * CDA * 100));     // windweerstandscoëfficiënt, 0,01 kg/m
+  b.setUint8(5, Math.round(CRR() * 10000));             // rolweerstand, 0,0001
+  b.setUint8(6, Math.min(255, Math.round(0.5 * RHO * CDA() * 100))); // windweerstandscoëfficiënt, 0,01 kg/m
+  return write(cp, b.buffer);
+}
+function powerFTMS(w) {
+  const b = new DataView(new ArrayBuffer(3));
+  b.setUint8(0, 0x05);                                  // Set Target Power
+  b.setInt16(1, Math.round(w), true);                   // watt
   return write(cp, b.buffer);
 }
 
@@ -116,6 +130,7 @@ async function setupFEC(gatt) {
   rx.addEventListener('characteristicvaluechanged', e => parseANT(e.target.value));
   await rx.startNotifications();
   st.proto = 'fec';
+  st.caps = {erg: true, sim: true, res: true};
   sendUserFEC();
 }
 function sendUserFEC() {
@@ -126,7 +141,17 @@ function sendUserFEC() {
 }
 function gradeFEC(g) {
   const v = Math.round((g + 200) * 100);           // pagina 51: helling met offset 200%, 0,01%
-  return write(fecTx, ant([0x33, 0xFF, 0xFF, 0xFF, 0xFF, v & 0xFF, v >> 8, Math.round(CRR / 0.00005)]), false);
+  return write(fecTx, ant([0x33, 0xFF, 0xFF, 0xFF, 0xFF, v & 0xFF, v >> 8, Math.min(255, Math.round(CRR() / 0.00005))]), false);
+}
+function powerFEC(w) {
+  const v = Math.round(w * 4);                       // pagina 49: doelvermogen, 0,25 W
+  return write(fecTx, ant([0x31, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, v & 0xFF, (v >> 8) & 0xFF]), false);
+}
+async function readBattery(gatt, key) {
+  try {
+    const v = await (await (await gatt.getPrimaryService(BAT)).getCharacteristic(BAT_LVL)).readValue();
+    st[key] = v.getUint8(0);
+  } catch (e) { st[key] = null; }
 }
 
 /* ---------- verbinden ---------- */
@@ -143,8 +168,14 @@ async function setup() {
     try { await setupFEC(gatt); } catch (e) { throw new Error('Deze trainer spreekt geen FTMS en geen Tacx FE-C. Update de firmware via de app van de fabrikant.'); }
   }
   retries = 0;
+  readBattery(gatt, 'battery');
   status('ready');
-  if (st.lastGrade) setGrade(st.lastGrade);
+  reapply();
+}
+/* na (her)verbinden: laatste opdracht opnieuw sturen */
+function reapply() {
+  if (st.mode === 'erg' && st.target != null) setPower(st.target);
+  else if (st.lastGrade) setGrade(st.lastGrade);
 }
 
 async function connect() {
@@ -158,7 +189,7 @@ async function connect() {
       {namePrefix: 'Elite'}, {namePrefix: 'DIRETO'}, {namePrefix: 'Direto'}, {namePrefix: 'SUITO'}, {namePrefix: 'Suito'},
       {namePrefix: 'JUSTO'}, {namePrefix: 'ZUMO'}, {namePrefix: 'NEO'}
     ],
-    optionalServices: [FTMS, FEC, HRS]
+    optionalServices: [FTMS, FEC, HRS, BAT]
   });
   st.name = device.name || 'Trainer';
   st.proto = '';
@@ -187,24 +218,42 @@ async function disconnect() {
     device.gatt.disconnect();
   }
   device = null; cp = null; fecTx = null;
-  st.proto = ''; st.name = ''; st.power = 0; st.cadence = null; st.speed = null;
+  st.proto = ''; st.name = ''; st.power = 0; st.cadence = null; st.speed = null; st.caps = null; st.battery = null;
   status('idle');
 }
 
+/* Twee manieren om de trainer te sturen, nooit tegelijk:
+ *  setGrade(g)  – simulatie: de trainer voelt de helling (routes, vrij rijden op helling)
+ *  setPower(w)  – ERG: de trainer houdt een vast vermogen vast, wat je cadans ook is (workouts)
+ * De laatste opdracht bepaalt de modus. */
 function setGrade(g) {
-  st.lastGrade = g;
+  st.lastGrade = g; st.mode = 'sim'; st.target = null;
   if (st.status !== 'ready') return;
   if (st.proto === 'ftms' && cp) gradeFTMS(g);
   else if (st.proto === 'fec' && fecTx) gradeFEC(g);
+}
+function setPower(w) {
+  w = Math.max(0, Math.min(2000, Math.round(w)));
+  st.mode = 'erg'; st.target = w;
+  if (st.proto === 'sim') { simPower = w; return; }
+  if (st.status !== 'ready') return;
+  if (st.proto === 'ftms' && cp) powerFTMS(w);
+  else if (st.proto === 'fec' && fecTx) powerFEC(w);
 }
 
 /* ---------- simulator ---------- */
 function startSim() {
   disconnect().then(() => {
     userClosed = false;
-    st.name = 'Simulator'; st.proto = 'sim';
-    simTimer = setInterval(() => data({power: simPower, cadence: simPower > 0 ? 85 + Math.round(Math.random() * 4) : 0}), 1000);
-    data({power: simPower, cadence: 85});
+    st.name = 'Simulator'; st.proto = 'sim'; st.caps = {erg: true, sim: true, res: false};
+    /* simulator: een "renner" die netjes het doel volgt (ERG) of het ingestelde vermogen trapt */
+    const tickSim = () => {
+      const base = st.mode === 'erg' && st.target != null ? st.target : simPower;
+      const cad = st.simCad || 88;
+      data({power: base > 0 ? Math.max(0, Math.round(base + (Math.random() - .5) * 8)) : 0, cadence: base > 0 ? Math.round(cad + (Math.random() - .5) * 4) : 0});
+    };
+    simTimer = setInterval(tickSim, 1000);
+    tickSim();
     status('ready');
   });
 }
@@ -213,7 +262,7 @@ function stopSim() { if (simTimer) clearInterval(simTimer); simTimer = null; }
 /* ---------- hartslagband ---------- */
 async function connectHR() {
   if (!navigator.bluetooth) throw new Error('Geen Bluetooth in deze browser.');
-  const dev = await navigator.bluetooth.requestDevice({filters: [{services: [HRS]}]});
+  const dev = await navigator.bluetooth.requestDevice({filters: [{services: [HRS]}], optionalServices: [BAT]});
   st.hrDev = dev; st.hrName = dev.name || 'Hartslagband';
   const go = async () => {
     const s = await (await dev.gatt.connect()).getPrimaryService(HRS);
@@ -225,6 +274,7 @@ async function connectHR() {
       RR.emit('data', st);
     });
     await c.startNotifications();
+    readBattery(dev.gatt, 'hrBattery');
     RR.emit('trainer', st);
   };
   dev.addEventListener('gattserverdisconnected', () => {
@@ -240,10 +290,11 @@ function disconnectHR() {
 }
 
 RR.trainer = {
-  st, connect, disconnect, setGrade, startSim, connectHR, disconnectHR, sendUser: sendUserFEC,
+  st, connect, disconnect, setGrade, setPower, startSim, connectHR, disconnectHR, sendUser: sendUserFEC,
   connected: () => st.status === 'ready' || st.status === 'lost',
   isSim: () => st.proto === 'sim',
-  setSimPower: w => { simPower = Math.max(0, Math.min(1500, w)); if (st.proto === 'sim') data({power: simPower, cadence: simPower > 0 ? 88 : 0}); },
+  setSimPower: w => { simPower = Math.max(0, Math.min(1500, w)); if (st.proto === 'sim' && st.mode !== 'erg') data({power: simPower, cadence: simPower > 0 ? 88 : 0}); },
+  setSimCadence: c => { st.simCad = c; },
   simPower: () => simPower,
   /* actueel vermogen; 0 als er al 3 s niets binnenkwam */
   power: () => (performance.now() - st.ts < 3000 ? st.power : 0),

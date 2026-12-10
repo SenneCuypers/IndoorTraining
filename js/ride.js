@@ -1,296 +1,570 @@
-/* Rollenroutes – rijden: natuurkundig model, helling naar de trainer, dashboard, rit opslaan */
+/* Rollenroutes – rijden: één ritscherm voor route, workout en vrij rijden
+ *  - fysica (virtuele snelheid), sturen van de trainer (helling of ERG), opnemen, eindscherm, herstel */
 (() => {
-const RR = window.RR, A = RR.app, $ = id => document.getElementById(id);
-const G = 9.81, RHO = 1.225, CDA = 0.32, CRR = 0.004;
-const LAST = 'rollenroutes.lastride.v1';
+const RR = window.RR, $ = RR.$, Rt = RR.routes, Wk = RR.W;
+const T = () => RR.trainer, S = () => RR.settings;
 
-let ride = null, timer = null, wake = null, follow = true, lastTick = 0, lastPan = 0, lastStore = 0;
+let ride = null, timer = null, wake = null, follow = true, lastTick = 0, lastPan = 0, lastStore = 0, lastChart = 0, msgT = 0, view = 'map', audio = null;
 const powBuf = [];
+const fig = $('fig'), profHome = $('profHome'), mapEl = $('map'), mapHome = $('mapHome');
 const lbl = (id, t) => { $(id).querySelector('span').textContent = t; };
-const prof = $('prof'), profHome = prof.parentNode, profNext = prof.nextSibling;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
-/* ---------- starten ---------- */
-$('startBtn').onclick = () => {
-  if (!A.cur) { RR.toast('Kies eerst een route.'); return; }
-  if (!RR.trainer.connected()) { RR.openTrainer(); RR.toast('Verbind eerst je trainer, of kies de simulator.'); return; }
-  start();
-};
-RR.on('trainer', st => {
-  // trainer net verbonden terwijl het venster openstaat: niets automatisch starten, alleen knop bijwerken
-  $('startBtn').classList.toggle('ready', RR.trainer.connected());
-  $('connWarn').hidden = !ride || st.status !== 'lost';
-  $('simbar').hidden = !RR.trainer.isSim();
-});
+/* ---------- geluid ---------- */
+function beep(f = 880, d = .12, n = 1) {
+  if (S().sound !== '1' || !audio) return;
+  for (let k = 0; k < n; k++) {
+    const t = audio.currentTime + k * (d + .08), o = audio.createOscillator(), g = audio.createGain();
+    o.type = 'sine'; o.frequency.value = f; g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(.25, t + .01); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + d + .02);
+  }
+}
 
-function start() {
-  A.clearSel();
+/* =====================================================================
+ * Vrij rijden: instellen
+ * ===================================================================== */
+const fr = {mode: 'erg', erg: 180, sim: 2};
+function renderFree() {
+  document.querySelectorAll('#frMode button').forEach(b => b.classList.toggle('on', b.dataset.fm === fr.mode));
+  $('frVal').textContent = fr.mode === 'erg' ? fr.erg : RR.n1(fr.sim);
+  $('frUnit').textContent = fr.mode === 'erg' ? 'watt' : '% helling';
+  $('frHint').textContent = fr.mode === 'erg'
+    ? `De trainer houdt ${fr.erg} W vast (${Math.round(fr.erg / S().ftp * 100)}% van je FTP), hoe snel je ook trapt.`
+    : 'De trainer voelt aan als een weg met deze helling. Jij bepaalt het vermogen.';
+  const st = T().st;
+  $('frDev').innerHTML = T().connected() ? `<span class="ldot" data-s="ready"></span>Verbonden met ${RR.esc(st.name)}` : '<span class="ldot"></span>Nog geen trainer verbonden · <button class="linkbtn" id="frConn">verbinden</button>';
+  const c = $('frConn'); if (c) c.onclick = () => RR.openSettings('dev');
+}
+$('frMode').addEventListener('click', ev => { const b = ev.target.closest('[data-fm]'); if (b) { fr.mode = b.dataset.fm; renderFree(); } });
+const frStep = d => { if (fr.mode === 'erg') fr.erg = clamp(fr.erg + d * 10, 50, 600); else fr.sim = clamp(Math.round((fr.sim + d * .5) * 10) / 10, -5, 20); renderFree(); };
+$('frMinus').onclick = () => frStep(-1);
+$('frPlus').onclick = () => frStep(1);
+$('frStart').onclick = () => start({mode: 'free', ctl: fr.mode, val: fr.mode === 'erg' ? fr.erg : fr.sim});
+RR.on('view', ({v}) => { if (v === 'free') renderFree(); });
+RR.on('devices', () => { if (document.body.dataset.view === 'free') renderFree(); });
+
+/* =====================================================================
+ * Starten
+ * ===================================================================== */
+function start(o) {
+  if (ride) return;
+  if (!T().connected()) { RR.openSettings('dev'); RR.toast('Verbind eerst je trainer, of kies de simulator.'); return; }
+  try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { audio = null; }
+  const ftp = S().ftp;
   ride = {
-    route: A.cur.name, routeId: A.cur.id, len: A.R.len,
-    m: 0, v: 0, elapsed: 0, rec: [], up: 0, lastEle: null, kj: 0,
-    pSum: 0, pN: 0, pMax: 0, lastRec: -1, lastSent: null, lastSendT: 0,
-    startT: Date.now(), paused: false, finished: false
+    mode: o.mode, startT: Date.now(), m: 0, v: 0, elapsed: 0, rec: [], up: 0, lastEle: null, kj: 0,
+    pSum: 0, pN: 0, pMax: 0, hrSum: 0, hrN: 0, cadSum: 0, cadN: 0, lastRec: -1,
+    paused: false, finished: false, cd: 3, curG: 0, sentG: null, sentGT: 0, sentP: null, sentPT: 0, scale: 1, segIdx: -1, ftp
   };
-  ride.climbs = A.climbs.slice();
-  ride.cd = 3;                                   // aftellen 3-2-1
-  powBuf.length = 0;
+  if (o.mode === 'route') {
+    Rt.clearSel();
+    ride.title = Rt.name; ride.pts = Rt.pts; ride.A = Rt.A; ride.len = Rt.A.len; ride.climbs = Rt.climbs.slice();
+    ride.cum = new Float64Array(ride.A.n);                 // klimmeters tot elk punt, voor "nog te klimmen"
+    for (let i = 1; i < ride.A.n; i++) ride.cum[i] = ride.cum[i - 1] + Math.max(0, ride.A.e[i] - ride.A.e[i - 1]);
+    ride.curG = ride.A.g[0];
+  } else if (o.mode === 'workout') {
+    ride.title = o.wo.name; ride.wo = o.wo; ride.fl = Wk.flat(o.wo); ride.dur = Wk.duration(o.wo);
+  } else {
+    ride.title = 'Vrij rijden'; ride.ctl = o.ctl; ride.val = o.val;
+  }
   document.body.classList.add('riding', 'counting');
-  $('countN').textContent = '3';
-  $('profSlot').appendChild(prof);
-  lbl('pauseBtn', 'Pauze'); lbl('stopBtn', 'Stop');
-  delete $('stopBtn').dataset.sure;
-  $('simbar').hidden = !RR.trainer.isSim();
-  $('simPow').value = RR.trainer.simPower();
-  $('diffVal').textContent = RR.settings.difficulty + '%';
+  document.body.dataset.mode = o.mode;
+  $('live').hidden = false;
+  $('lMode').textContent = {route: 'Route', workout: 'Workout', free: 'Vrij rijden'}[o.mode];
+  $('lName').textContent = o.mode === 'free' ? (o.ctl === 'erg' ? 'Vast vermogen' : 'Helling') : ride.title;
+  $('countN').textContent = '3'; $('count').hidden = false;
+  lbl('pauseBtn', 'Pauze'); $('pauseBtn').querySelector('use').setAttribute('href', '#i-pause');
+  lbl('stopBtn', 'Stop'); delete $('stopBtn').dataset.sure;
+  $('lMsg').hidden = true; $('pausedTag').hidden = true;
+  applyMetrics();
+  setView(o.mode === 'route' ? (view === 'prof' || view === 'data' || view === 'sat' ? view : 'map') : 'chart');
+  renderAdj(); renderFreeSeg(); renderSim(); renderDev();
   follow = true; $('followBtn').hidden = true;
-  setTimeout(() => {
-    A.map.invalidateSize();
-    const p = A.cur.pts[0];
-    A.rider.setLatLng([p[0], p[1]]).addTo(A.map);
-    A.map.setView([p[0], p[1]], 16, {animate: false});
-  }, 60);
+  $('lFull').hidden = !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
+  soundIcon();
+  if (o.mode === 'route') {
+    setTimeout(() => {
+      Rt.map.invalidateSize();
+      const p = ride.pts[0];
+      Rt.rider.setLatLng([p[0], p[1]]).addTo(Rt.map);
+      Rt.map.setView([p[0], p[1]], 16, {animate: false});
+    }, 60);
+  }
   lockScreen();
-  sendGrade(true);
-  lastTick = performance.now();
+  control(true);
+  lastTick = performance.now(); powBuf.length = 0;
+  beep(660);
   clearInterval(timer); timer = setInterval(tick, 250);
   tick();
 }
 
-/* ---------- elke 250 ms ---------- */
+/* ---------- weergave van het ritscherm ---------- */
+function applyMetrics() {
+  const m = S().metrics;
+  document.querySelectorAll('#lPanel [data-m]').forEach(c => { c.hidden = !m[c.dataset.m]; });
+  $('cGr').hidden = !(ride.mode === 'route' || (ride.mode === 'free' && ride.ctl === 'sim'));
+  $('cInt').hidden = ride.mode !== 'workout';
+  $('lPanel').dataset.n = [...$('lPanel').children].filter(c => !c.hidden).length;
+}
+function setView(v) {
+  view = v;
+  $('live').dataset.view = v;
+  document.querySelectorAll('#lViews button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  if (ride && ride.mode === 'route') {
+    if (mapEl.parentNode !== $('stageMap')) $('stageMap').appendChild(mapEl);
+    const target = v === 'prof' ? $('stageProf') : $('profSlot');
+    if (fig.parentNode !== target) target.appendChild(fig);
+    Rt.setTiles(v === 'sat' ? 'sat' : S().mapStyle === 'sat' ? 'dark' : S().mapStyle);
+    setTimeout(() => { Rt.map.invalidateSize(); Rt.drawProfile(); }, 40);
+  }
+  drawChart(true);
+}
+$('lViews').addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b && ride) { setView(b.dataset.v); if (ride.mode === 'route') render(performance.now()); } });
+function renderAdj() {
+  if (!ride) return;
+  const m = ride.mode;
+  $('adjVal').textContent = m === 'route' ? S().difficulty + '%' : m === 'workout' ? Math.round(ride.scale * 100) + '%' : ride.ctl === 'erg' ? ride.val + ' W' : RR.pct(ride.val);
+  $('adjLbl').textContent = m === 'route' ? 'moeilijkheid' : m === 'workout' ? 'intensiteit' : ride.ctl === 'erg' ? 'doelvermogen' : 'helling';
+}
+function renderFreeSeg() {
+  $('lFree').hidden = !ride || ride.mode !== 'free';
+  if (ride && ride.mode === 'free') document.querySelectorAll('#lFree button').forEach(b => b.classList.toggle('on', b.dataset.fm === ride.ctl));
+}
+function renderSim() {
+  const show = !!ride && T().isSim() && !(T().st.mode === 'erg');
+  $('simbar').hidden = !show;
+  if (show) { $('simPow').value = T().simPower(); $('simOut').textContent = T().simPower() + ' W'; }
+}
+function renderDev() {
+  const st = T().st;
+  $('lTr').dataset.s = st.status; $('lTrL').textContent = st.name || 'Trainer';
+  $('lHrDot').hidden = !st.hrDev; $('lHrL').textContent = st.hrDev ? 'Hartslag' : '';
+  $('lHrDot').dataset.s = st.hrBpm ? 'ready' : 'connecting';
+  $('connWarn').hidden = !ride || st.status !== 'lost';
+}
+RR.on('trainer', () => { if (ride) { renderDev(); renderSim(); } });
+$('adjMinus').onclick = () => adj(-1);
+$('adjPlus').onclick = () => adj(1);
+function adj(d) {
+  if (!ride) return;
+  if (ride.mode === 'route') RR.setSetting('difficulty', S().difficulty + d * 10);
+  else if (ride.mode === 'workout') ride.scale = clamp(Math.round((ride.scale + d * .05) * 100) / 100, .5, 1.5);
+  else if (ride.ctl === 'erg') ride.val = clamp(ride.val + d * 10, 30, 1000);
+  else ride.val = clamp(Math.round((ride.val + d * .5) * 10) / 10, -5, 20);
+  renderAdj(); control(true); render(performance.now());
+}
+$('lFree').addEventListener('click', ev => {
+  const b = ev.target.closest('[data-fm]'); if (!b || !ride || ride.mode !== 'free' || b.dataset.fm === ride.ctl) return;
+  ride.ctl = b.dataset.fm;
+  ride.val = ride.ctl === 'erg' ? Math.max(100, Math.round(T().power() / 10) * 10 || fr.erg) : 1;
+  $('lName').textContent = ride.ctl === 'erg' ? 'Vast vermogen' : 'Helling';
+  renderFreeSeg(); renderAdj(); applyMetrics(); control(true); renderSim();
+});
+$('simPow').addEventListener('input', () => { T().setSimPower(+$('simPow').value); $('simOut').textContent = T().simPower() + ' W'; });
+$('lSound').onclick = () => { RR.setSetting('sound', S().sound === '1' ? '0' : '1'); soundIcon(); };
+const soundIcon = () => $('lSound').querySelector('use').setAttribute('href', S().sound === '1' ? '#i-sound' : '#i-mute');
+$('lFull').onclick = () => {
+  const d = document, el = d.documentElement;
+  if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+  else (el.requestFullscreen || el.webkitRequestFullscreen).call(el);
+};
+
+/* =====================================================================
+ * Elke 250 ms
+ * ===================================================================== */
+function curSeg() { return ride.fl[Math.min(ride.fl.length - 1, Math.max(0, Wk.at(ride.fl, ride.elapsed).i))]; }
+function physGrade() {
+  if (ride.mode === 'route') return RR.posAt(ride.A, ride.pts, ride.m).g;
+  if (ride.mode === 'workout') { const s = curSeg(); return s.type === 'grade' ? s.g : 0; }
+  return ride.ctl === 'sim' ? ride.val : 0;
+}
 function tick() {
   const now = performance.now();
   let dt = (now - lastTick) / 1000; lastTick = now;
-  if (dt > 1) dt = 1; // app lag even stil (scherm uit): niet in één keer vooruit springen
+  if (dt > 1) dt = 1;                          // app lag even stil (scherm uit): niet in één keer vooruit
   if (!ride) return;
-  const P = RR.trainer.power();
+  let P = T().power();
+  if (!isFinite(P) || P < 0 || P > 2500) P = 0;   // onzinnige sensorwaarden negeren
   powBuf.push([now, P]);
   while (powBuf.length && now - powBuf[0][0] > 3000) powBuf.shift();
-  if (ride.cd > 0) {                             // aftellen: nog niet bewegen
+  if (ride.cd > 0) {
     const before = Math.ceil(ride.cd);
     ride.cd -= dt;
     const n = Math.ceil(ride.cd);
-    if (ride.cd <= 0) document.body.classList.remove('counting');
-    else if (n !== before) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
+    if (ride.cd <= 0) { document.body.classList.remove('counting'); $('count').hidden = true; beep(1046, .25); if (ride.mode === 'workout') onInterval(curSeg()); }
+    else if (n !== before) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; beep(660); }
   } else if (!ride.paused && !ride.finished) {
-    const R = A.R, pts = A.cur.pts;
-    const pos = RR.posAt(R, pts, ride.m);
-    const M = RR.settings.rider + RR.settings.bike;
-    const th = Math.atan(pos.g / 100);
-    const Fg = M * G * Math.sin(th);
-    const Fr = ride.v > 0.1 ? M * G * Math.cos(th) * CRR : 0;
-    const Fa = 0.5 * RHO * CDA * ride.v * ride.v;
-    const acc = (P / Math.max(ride.v, 1) - Fg - Fr - Fa) / (M + 1.5); // +1,5 kg voor draaiende wielen
-    ride.v = Math.max(0, Math.min(30, ride.v + acc * dt));
-    ride.m = Math.min(R.len, ride.m + ride.v * dt);
-    ride.elapsed += dt;
-    ride.kj += P * dt / 1000;
-    const np = RR.posAt(R, pts, ride.m);
-    if (ride.lastEle != null && np.ele > ride.lastEle) ride.up += np.ele - ride.lastEle;
-    ride.lastEle = np.ele;
-    const sec = Math.floor(ride.elapsed);
-    if (sec > ride.lastRec) {
-      ride.lastRec = sec;
-      const hr = RR.trainer.hr();
-      ride.rec.push({t: Date.now(), lat: np.lat, lon: np.lon, ele: np.ele, d: ride.m, v: ride.v, p: P, cad: RR.trainer.cadence() || 0, hr: hr || 0});
-      ride.pSum += P; ride.pN++; if (P > ride.pMax) ride.pMax = P;
+    const q = RR.phys.params(S()), g = physGrade();
+    ride.v = RR.phys.step(ride.v, P, g, dt, q);
+    const dm = ride.v * dt;
+    ride.m += dm; ride.elapsed += dt; ride.kj += P * dt / 1000;
+    if (ride.mode === 'route') {
+      ride.m = Math.min(ride.len, ride.m);
+      const np = RR.posAt(ride.A, ride.pts, ride.m);
+      if (ride.lastEle != null && np.ele > ride.lastEle) ride.up += np.ele - ride.lastEle;
+      ride.lastEle = np.ele;
+    } else if (g > 0) ride.up += dm * g / 100;
+    if (ride.mode === 'workout') {
+      const s = curSeg();
+      if (s.i !== ride.segIdx) onInterval(s);
+      const left = s.t0 + s.d - ride.elapsed, nb = Math.ceil(left);
+      if (nb <= 3 && nb >= 1 && ride.fl[s.i + 1] && ride.lastBeep !== s.i * 10 + nb) { ride.lastBeep = s.i * 10 + nb; beep(740, .09); }
     }
-    sendGrade(false);
-    if (now - lastStore > 30000) { lastStore = now; storeRide(); }
-    if (ride.m >= R.len - 0.5) { finish(true); return; }
-  }
+    const sec = Math.floor(ride.elapsed);
+    if (sec > ride.lastRec) { ride.lastRec = sec; record(P); }
+    control(false, dt);
+    if (now - lastStore > 15000) { lastStore = now; storeRide(); }
+    if (ride.mode === 'route' && ride.m >= ride.len - 0.5) { finish(true); return; }
+    if (ride.mode === 'workout' && ride.elapsed >= ride.dur) { finish(true); return; }
+  } else control(false, dt);
   render(now);
 }
-
-/* ---------- helling naar de trainer ---------- */
-function targetGrade() {
-  const g = RR.posAt(A.R, A.cur.pts, ride.m).g * RR.settings.difficulty / 100;
-  return Math.round(Math.max(-10, Math.min(20, g)) * 10) / 10;
+function record(P) {
+  const hr = T().hr(), cad = T().cadence(), r = {t: Date.now(), d: ride.m, v: ride.v, p: P, cad: cad || 0, hr: hr || 0, lap: 0};
+  if (ride.mode === 'route') { const np = RR.posAt(ride.A, ride.pts, ride.m); r.lat = np.lat; r.lon = np.lon; r.ele = np.ele; }
+  if (ride.mode === 'workout') { const s = curSeg(); r.lap = s.i; r.tg = Wk.watts(s, ride.elapsed - s.t0, ride.ftp, ride.scale); }
+  if (ride.mode === 'free' && ride.ctl === 'erg') r.tg = ride.val;
+  ride.rec.push(r);
+  ride.pSum += P; ride.pN++; if (P > ride.pMax) ride.pMax = P;
+  if (hr) { ride.hrSum += hr; ride.hrN++; }
+  if (cad) { ride.cadSum += cad; ride.cadN++; }
 }
-function sendGrade(force) {
-  if (!ride) return;
-  const g = ride.paused ? 0 : targetGrade(), now = performance.now();
-  if (!force) {
-    if (now - ride.lastSendT < 1000) return;                                              // max 1x per seconde
-    if (ride.lastSent != null && Math.abs(g - ride.lastSent) < 0.2 && now - ride.lastSendT < 10000) return;
+function onInterval(s) {
+  ride.segIdx = s.i;
+  if (ride.cd > 0) return;
+  beep(988, .22);
+  const tg = s.type === 'grade' ? RR.pct(s.g) + ' helling' : s.type === 'free' ? 'vrij rijden' : Math.round(Wk.watts(s, 0, ride.ftp, ride.scale)) + ' W';
+  showMsg(`<p class="eyebrow">${s.rep ? 'Herhaling ' + s.rep.k + ' van ' + s.rep.n : 'Interval ' + (s.i + 1) + ' van ' + ride.fl.length}</p><h3>${RR.esc(s.name)}</h3>` +
+    `<p>${RR.fmtTime(s.d)} · ${tg}${s.cad ? ' · ' + s.cad[0] + '–' + s.cad[1] + ' rpm' : ''}</p>${s.note ? `<p class="note">${RR.esc(s.note)}</p>` : ''}`, 6000);
+  T().setSimCadence(s.cad ? (s.cad[0] + s.cad[1]) / 2 : null);
+}
+function showMsg(html, ms) { $('lMsg').innerHTML = html; $('lMsg').hidden = false; msgT = performance.now() + ms; }
+
+/* ---------- trainer sturen ----------
+ * helling: geleidelijk (max. x %/s, instelbaar), hoogstens 1× per seconde, alleen bij ≥ 0,2% verschil
+ * ERG: nieuw doel bij ≥ 3 W verschil (ramps), hoogstens 1× per seconde
+ * Pauze: helling 0% (geen ERG-weerstand terwijl je stilstaat) */
+function control(force, dt = 0) {
+  if (!ride || ride.cd > 0 && !force) return;
+  if (ride.paused || ride.finished) { grade(0, true, dt); return; }
+  if (ride.mode === 'route') {
+    let g = RR.posAt(ride.A, ride.pts, ride.m).g * S().difficulty / 100;
+    if (S().descent === '0' && g < 0) g = 0;
+    grade(clamp(g, -10, S().maxgrade), force, dt);
+  } else if (ride.mode === 'workout') {
+    const s = curSeg();
+    if (Wk.TYPES[s.type].erg) power(Wk.watts(s, ride.elapsed - s.t0, ride.ftp, ride.scale), force);
+    else grade(s.type === 'grade' ? clamp(s.g, -10, S().maxgrade) : 0, force, dt);
+  } else if (ride.ctl === 'erg') power(ride.val, force);
+  else grade(clamp(ride.val, -10, S().maxgrade), force, dt);
+}
+function grade(g, force, dt) {
+  const now = performance.now(), rate = +S().smooth || 1, wasErg = T().st.mode === 'erg';
+  if (force || wasErg) ride.curG = g;
+  else ride.curG += clamp(g - ride.curG, -rate * dt, rate * dt);
+  const v = Math.round(ride.curG * 10) / 10;
+  if (!force && !wasErg) {
+    if (now - ride.sentGT < 1000) return;
+    if (ride.sentG != null && Math.abs(v - ride.sentG) < 0.2 && now - ride.sentGT < 10000) return;
   }
-  ride.lastSent = g; ride.lastSendT = now;
-  RR.trainer.setGrade(g);
+  ride.sentG = v; ride.sentGT = now; ride.sentP = null;
+  T().setGrade(v);
+}
+function power(w, force) {
+  const now = performance.now(), wasErg = T().st.mode === 'erg';
+  w = Math.round(w);
+  if (!force && wasErg) {
+    if (now - ride.sentPT < 1000) return;
+    if (ride.sentP != null && Math.abs(w - ride.sentP) < 3 && now - ride.sentPT < 10000) return;
+  }
+  ride.sentP = w; ride.sentPT = now; ride.sentG = null;
+  T().setPower(w);
+  renderSim();
 }
 
 /* ---------- dashboard ---------- */
+const fmtKm = m => (m / 1000).toLocaleString('nl-BE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+const fmtLeft = m => m >= 1000 ? RR.km(m) : Math.round(m / 10) * 10 + ' m';
 function render(now) {
-  const R = A.R, pts = A.cur.pts, pos = RR.posAt(R, pts, ride.m);
+  if (!ride) return;
   const p3 = powBuf.length ? powBuf.reduce((s, x) => s + x[1], 0) / powBuf.length : 0;
-  const cad = RR.trainer.cadence(), hr = RR.trainer.hr();
-  $('dPow').textContent = Math.round(p3);
-  const ftp = RR.settings.ftp || 250, z = RR.zone(p3, ftp);
-  $('tPow').style.setProperty('--zc', z.c);
-  $('dZone').textContent = z.l;
-  $('dZbar').style.width = Math.min(100, p3 / (ftp * 1.5) * 100) + '%';
-  $('dCad').textContent = cad != null ? Math.round(cad) : '–';
-  $('dSpd').textContent = RR.n1(ride.v * 3.6);
-  $('dHr').textContent = hr ? Math.round(hr) : '–';
-  $('dGr').textContent = RR.pct(pos.g);
-  $('tGr').style.setProperty('--gc', RR.BANDS[RR.band(pos.g)].c);
-  $('dDist').textContent = (ride.m / 1000).toLocaleString('nl-BE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  $('dDistL').textContent = '/ ' + RR.km(R.len);
-  $('dProg').style.width = (ride.m / R.len * 100).toFixed(2) + '%';
-  $('dTime').textContent = RR.fmtTime(ride.elapsed);
-  $('dUp').textContent = Math.round(ride.up);
-  // beklimming: bezig of in aantocht
-  const onC = ride.climbs.find(k => ride.m >= k.a && ride.m < k.b);
-  const nextC = ride.climbs.find(k => k.a > ride.m && k.a - ride.m < 3000);
-  const cc = $('dClimb');
-  if (onC) {
-    const left = onC.b - ride.m, eTop = onC.top - pos.ele;
-    cc.innerHTML = `<div class="ct"><i style="background:${RR.BANDS[RR.band(onC.avg)].c}">${onC.nr}</i>Klim ${onC.nr}</div>` +
-      `<div class="cs">nog <b>${left >= 1000 ? RR.km(left) : Math.round(left) + ' m'}</b> · nog ${Math.max(0, Math.round(eTop))} hm · gem. ${RR.pct(onC.avg)}</div>` +
-      `<div class="cp" style="--cc:${RR.BANDS[RR.band(onC.avg)].c}"><i style="width:${((ride.m - onC.a) / onC.len * 100).toFixed(1)}%"></i></div>`;
-    cc.hidden = false;
-  } else if (nextC) {
-    const to = nextC.a - ride.m;
-    cc.innerHTML = `<div class="ct"><i style="background:${RR.BANDS[RR.band(nextC.avg)].c}">${nextC.nr}</i>Klim ${nextC.nr} over ${to >= 1000 ? RR.km(to) : Math.round(to / 10) * 10 + ' m'}</div>` +
-      `<div class="cs"><b>${RR.km(nextC.len)}</b> aan <b>${RR.pct(nextC.avg)}</b> · +${Math.round(nextC.gain)} m · max ${RR.pct(nextC.max)}</div>`;
-    cc.hidden = false;
-  } else cc.hidden = true;
-  // vooruitblik
-  const ahead = Math.min(1000, R.len - ride.m);
-  if (ahead > 100) {
-    const e1 = RR.posAt(R, pts, ride.m + ahead).ele;
-    const i0 = RR.idxAt(R, ride.m), i1 = RR.idxAt(R, ride.m + ahead);
-    const s = RR.segStats(R, i0, i1);
-    $('dNext').innerHTML = onC || nextC ? '' : `Volgende ${ahead >= 1000 ? 'km' : Math.round(ahead) + ' m'}: gem. <b>${RR.pct((e1 - pos.ele) / ahead * 100)}</b> · max ${RR.pct(s.mx)}`;
-  } else $('dNext').innerHTML = '<b>Laatste meters!</b>';
+  const cad = T().cadence(), hr = T().hr(), ftp = ride.ftp, z = RR.zone(p3, ftp);
+  $('iPow').textContent = Math.round(p3);
+  $('cPow').style.setProperty('--zc', z.c);
+  $('iZone').textContent = z.l + ' ' + z.n;
+  $('iZbar').style.width = Math.min(100, p3 / (ftp * 1.5) * 100) + '%';
+  $('iCad').textContent = cad != null ? Math.round(cad) : '–';
+  $('iHr').textContent = hr ? Math.round(hr) : '–';
+  $('iHrSub').textContent = hr && S().hrmax ? Math.round(hr / S().hrmax * 100) + '% max' : 'bpm';
+  $('iSpd').textContent = RR.n1(ride.v * 3.6);
+  $('iTime').textContent = RR.fmtTime(ride.elapsed);
+  $('iDist').textContent = fmtKm(ride.m);
+  let tgt = null, cadT = null;
+  if (ride.mode === 'route') {
+    const R = ride.A, pos = RR.posAt(R, ride.pts, ride.m);
+    $('iGr').textContent = RR.n1(pos.g);
+    $('cGr').style.setProperty('--gc', RR.bandC(pos.g));
+    const ahead = Math.min(500, R.len - ride.m);
+    $('iGrSub').textContent = ahead > 50 ? `% · daarna ${RR.pct((RR.posAt(R, ride.pts, ride.m + ahead).ele - pos.ele) / ahead * 100)}` : '%';
+    $('iDistSub').textContent = 'van ' + RR.km(R.len);
+    $('iTimeSub').textContent = '';
+    const upLeft = Math.max(0, ride.cum[R.n - 1] - ride.cum[RR.idxAt(R, ride.m)]);
+    $('pDone').innerHTML = `<b>${RR.km(ride.m)}</b> · +${Math.round(ride.up)} m`;
+    $('pLeft').innerHTML = `nog <b>${fmtLeft(R.len - ride.m)}</b> · +${Math.round(upLeft)} m`;
+    $('pBar').style.width = (ride.m / R.len * 100).toFixed(2) + '%';
+    climbMsg(pos);
+    Rt.rider.setLatLng([pos.lat, pos.lon]);
+    if (follow && now - lastPan > 1000 && view !== 'data' && view !== 'prof') { lastPan = now; Rt.map.panTo([pos.lat, pos.lon], {animate: true, duration: .6}); }
+    Rt.setView(view === 'prof' ? [ride.m - 1000, ride.m + 9000] : [ride.m - 500, ride.m + 4500]);
+    Rt.setRider(ride.m);
+  } else if (ride.mode === 'workout') {
+    const s = curSeg(), into = ride.elapsed - s.t0, nx = ride.fl[s.i + 1];
+    tgt = Wk.watts(s, into, ftp, ride.scale); cadT = s.cad;
+    $('iIntL').textContent = s.name;
+    $('iInt').textContent = RR.fmtTime(Math.max(0, s.d - into));
+    $('iIntSub').textContent = s.rep ? `${s.rep.k} van ${s.rep.n}` : `${s.i + 1} van ${ride.fl.length}`;
+    $('iTimeSub').textContent = 'van ' + RR.fmtTime(ride.dur);
+    $('iDistSub').textContent = 'km';
+    $('pDone').innerHTML = `<b>${RR.fmtTime(ride.elapsed)}</b> van ${RR.fmtTime(ride.dur)}`;
+    $('pLeft').innerHTML = nx ? `Hierna: <b>${RR.esc(nx.name)}</b> · ${RR.fmtTime(nx.d)} · ${nx.type === 'grade' ? RR.pct(nx.g) : nx.type === 'free' ? 'vrij' : Math.round(Wk.watts(nx, 0, ftp, ride.scale)) + ' W'}` : '<b>Laatste interval</b>';
+    $('pBar').style.width = (ride.elapsed / ride.dur * 100).toFixed(2) + '%';
+    if (!$('lMsg').hidden && now > msgT) $('lMsg').hidden = true;
+  } else {
+    if (ride.ctl === 'erg') tgt = ride.val;
+    else { $('iGr').textContent = RR.n1(ride.val); $('iGrSub').textContent = '%'; $('cGr').style.setProperty('--gc', RR.bandC(ride.val)); }
+    $('iTimeSub').textContent = ''; $('iDistSub').textContent = 'km';
+  }
+  // doel en terugkoppeling
+  const pw = $('cPow');
+  if (tgt != null) {
+    const tol = Math.max(8, tgt * .05);
+    pw.dataset.fb = ride.cd > 0 || ride.paused || p3 === 0 && tgt === 0 ? '' : p3 < tgt - tol ? 'low' : p3 > tgt + tol ? 'high' : 'ok';
+    $('iPowSub').textContent = 'doel ' + Math.round(tgt) + ' W';
+  } else { pw.dataset.fb = ''; $('iPowSub').textContent = 'watt'; }
+  const cc = $('cCad');
+  if (cadT) {
+    cc.dataset.fb = cad == null || ride.cd > 0 ? '' : cad < cadT[0] ? 'low' : cad > cadT[1] ? 'high' : 'ok';
+    $('iCadSub').textContent = `doel ${cadT[0]}–${cadT[1]}`;
+  } else { cc.dataset.fb = ''; $('iCadSub').textContent = 'rpm'; }
   $('pausedTag').hidden = !ride.paused;
-  // kaart en profiel
-  A.rider.setLatLng([pos.lat, pos.lon]);
-  if (follow && now - lastPan > 1000) { lastPan = now; A.map.panTo([pos.lat, pos.lon], {animate: true, duration: .5}); }
-  A.setView([ride.m - 500, ride.m + 4500]);
-  A.setRider(ride.m);
+  if (now - lastChart > 1000) { lastChart = now; drawChart(); }
 }
+function climbMsg(pos) {
+  const m = ride.m;
+  const onC = ride.climbs.find(k => m >= k.a && m < k.b);
+  const nextC = ride.climbs.find(k => k.a > m && k.a - m < 3000);
+  if (onC) {
+    const c = RR.bandC(onC.avg);
+    showMsg(`<p class="eyebrow"><i class="cdot" style="background:${c}"></i>Beklimming ${onC.nr}</p><h3>nog ${fmtLeft(onC.b - m)}</h3>` +
+      `<p>nog ${Math.max(0, Math.round(onC.top - pos.ele))} hm · gem. ${RR.pct(onC.avg)} · max ${RR.pct(onC.max)}</p>` +
+      `<div class="cprog" style="--cc:${c}"><i style="width:${((m - onC.a) / onC.len * 100).toFixed(1)}%"></i></div>`, 1e9);
+  } else if (nextC) {
+    showMsg(`<p class="eyebrow"><i class="cdot" style="background:${RR.bandC(nextC.avg)}"></i>Beklimming ${nextC.nr} over ${fmtLeft(nextC.a - m)}</p>` +
+      `<h3>${RR.km(nextC.len)} aan ${RR.pct(nextC.avg)}</h3><p>+${Math.round(nextC.gain)} m · max ${RR.pct(nextC.max)}</p>`, 1e9);
+  } else $('lMsg').hidden = true;
+}
+
+/* grafiek op het ritscherm: workout = schema + gereden vermogen; vrij = vermogen van de laatste 10 min */
+function drawChart() {
+  const cv = $('woCv');
+  if (!ride || ride.mode === 'route' || cv.offsetParent === null) return;
+  const dpr = devicePixelRatio || 1, Wd = cv.clientWidth, H = cv.clientHeight;
+  if (Wd < 50 || H < 50) return;
+  cv.width = Wd * dpr; cv.height = H * dpr;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, Wd, H);
+  const ink = RR.col('--ink'), mute = RR.col('--mute'), line = RR.col('--line'), acc = RR.col('--acc');
+  const P = {l: 44, r: 16, t: 20, b: 24}, w = Wd - P.l - P.r, h = H - P.t - P.b, ftp = ride.ftp;
+  let t0, t1, top;
+  if (ride.mode === 'workout') {
+    t0 = 0; t1 = ride.dur; top = ftp * 1.3;
+    for (const x of ride.fl) { const a = Wk.watts(x, 0, ftp, ride.scale), b = Wk.watts(x, x.d, ftp, ride.scale); if (a != null) top = Math.max(top, a, b); }
+  } else { t1 = Math.max(600, ride.elapsed); t0 = t1 - 600; top = Math.max(ftp * 1.2, (ride.val || 0) * 1.3); }
+  for (let i = Math.max(0, ride.rec.length - 900); i < ride.rec.length; i++) if (ride.rec[i].p > top) top = ride.rec[i].p;
+  top *= 1.08;
+  const X = t => P.l + (t - t0) / (t1 - t0) * w, Y = v => P.t + h - v / top * h;
+  c.font = '500 11px "Geist Mono", ui-monospace, monospace'; c.fillStyle = mute; c.strokeStyle = line; c.lineWidth = 1;
+  c.textAlign = 'right'; c.textBaseline = 'middle';
+  const stepW = [50, 100, 200, 250, 500].find(v => top / v <= 5) || 500;
+  for (let v = 0; v <= top; v += stepW) { const y = Math.round(Y(v)) + .5; c.beginPath(); c.moveTo(P.l, y); c.lineTo(Wd - P.r, y); c.stroke(); c.fillText(v + '', P.l - 8, y); }
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  const span = t1 - t0, stepT = [60, 120, 300, 600, 900, 1800].find(v => span / v <= Math.max(3, w / 90)) || 3600;
+  const lab = t => t >= 3600 ? Math.floor(t / 3600) + ':' + String(Math.floor(t / 60) % 60).padStart(2, '0') : Math.round(t / 60) + "'";
+  for (let t = Math.ceil(t0 / stepT) * stepT; t <= t1; t += stepT) c.fillText(lab(t), X(t), H - P.b + 7);
+  if (ride.mode === 'workout') {
+    for (const x of ride.fl) {
+      const a = Wk.watts(x, 0, ftp, ride.scale), b = Wk.watts(x, x.d, ftp, ride.scale);
+      const past = x.t0 + x.d <= ride.elapsed, cur = x.t0 <= ride.elapsed && !past;
+      c.globalAlpha = past ? .35 : cur ? .95 : .6;
+      if (a == null) { c.fillStyle = '#2f3d34'; c.fillRect(X(x.t0), Y(top * .25), Math.max(1, X(x.t0 + x.d) - X(x.t0) - 1), Y(0) - Y(top * .25)); }
+      else {
+        c.fillStyle = RR.ZONES[RR.zoneIdx((a + b) / 2 / ftp)].c;
+        c.beginPath(); c.moveTo(X(x.t0), Y(0)); c.lineTo(X(x.t0), Y(a)); c.lineTo(Math.max(X(x.t0) + 1, X(x.t0 + x.d) - 1), Y(b)); c.lineTo(Math.max(X(x.t0) + 1, X(x.t0 + x.d) - 1), Y(0)); c.fill();
+      }
+    }
+    c.globalAlpha = 1;
+  } else if (ride.ctl === 'erg') {
+    c.strokeStyle = acc; c.setLineDash([6, 5]); c.lineWidth = 1.5; c.beginPath(); c.moveTo(P.l, Y(ride.val)); c.lineTo(Wd - P.r, Y(ride.val)); c.stroke(); c.setLineDash([]);
+  }
+  // FTP-lijn
+  c.strokeStyle = 'rgba(240,240,231,.35)'; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(P.l, Y(ftp)); c.lineTo(Wd - P.r, Y(ftp)); c.stroke(); c.setLineDash([]);
+  c.fillStyle = mute; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText('FTP', P.l + 4, Y(ftp) - 3);
+  // gereden vermogen
+  // gereden vermogen (record i = seconde i), 3 s afgevlakt, hoogstens één punt per pixel
+  const rec = ride.rec, i0 = Math.max(0, Math.floor(t0)), i1 = rec.length - 1;
+  if (i1 - i0 > 1) {
+    const step = Math.max(1, Math.floor((i1 - i0) / w));
+    c.strokeStyle = ink; c.lineWidth = 1.8; c.lineJoin = 'round'; c.beginPath();
+    for (let i = i0, first = true; i <= i1; i += step) {
+      let sm = 0, n = 0; for (let k = Math.max(0, i - 2); k <= i; k++) { sm += rec[k].p; n++; }
+      first ? c.moveTo(X(i), Y(sm / n)) : c.lineTo(X(i), Y(sm / n)); first = false;
+    }
+    c.stroke();
+  }
+  // nu
+  const xn = X(Math.min(t1, ride.elapsed));
+  c.strokeStyle = acc; c.lineWidth = 2; c.beginPath(); c.moveTo(xn, P.t - 4); c.lineTo(xn, Y(0)); c.stroke();
+}
+new ResizeObserver(() => drawChart()).observe($('woCv'));
 
 /* ---------- bediening ---------- */
 $('pauseBtn').onclick = () => {
-  if (!ride || ride.finished) return;
+  if (!ride || ride.finished || ride.cd > 0) return;
   ride.paused = !ride.paused;
   lbl('pauseBtn', ride.paused ? 'Verder' : 'Pauze');
   $('pauseBtn').querySelector('use').setAttribute('href', ride.paused ? '#i-play' : '#i-pause');
-  sendGrade(true);
-  render(performance.now());
+  control(true); render(performance.now());
 };
 $('stopBtn').onclick = () => {
   const b = $('stopBtn');
   if (b.dataset.sure !== '1') {
-    b.dataset.sure = '1'; lbl('stopBtn', 'Zeker stoppen?');
+    b.dataset.sure = '1'; lbl('stopBtn', 'Zeker?');
     setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; lbl('stopBtn', 'Stop'); } }, 4000);
     return;
   }
   delete b.dataset.sure;
   finish(false);
 };
-const diff = d => { RR.setSetting('difficulty', RR.settings.difficulty + d); $('diffVal').textContent = RR.settings.difficulty + '%'; sendGrade(true); };
-$('diffMinus').onclick = () => diff(-10);
-$('diffPlus').onclick = () => diff(10);
-const sim = w => { RR.trainer.setSimPower(w); $('simPow').value = RR.trainer.simPower(); $('simOut').textContent = RR.trainer.simPower() + ' W'; };
-$('simPow').addEventListener('input', () => sim(+$('simPow').value));
-$('simMinus').onclick = () => sim(RR.trainer.simPower() - 25);
-$('simPlus').onclick = () => sim(RR.trainer.simPower() + 25);
-$('simOut').textContent = RR.trainer.simPower() + ' W';
-A.map.on('dragstart', () => { if (ride && !ride.finished) { follow = false; $('followBtn').hidden = false; } });
+Rt.map.on('dragstart', () => { if (ride && !ride.finished && ride.mode === 'route') { follow = false; $('followBtn').hidden = false; } });
 $('followBtn').onclick = () => { follow = true; $('followBtn').hidden = true; lastPan = 0; };
+RR.on('settings', () => { if (ride) { renderAdj(); applyMetrics(); } });
 
 /* ---------- scherm aan houden ---------- */
-async function lockScreen() {
-  try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { wake = null; }
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible' && ride && !ride.finished) lockScreen();
-});
+async function lockScreen() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { wake = null; } }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ride && !ride.finished) lockScreen(); else if (ride) storeRide(); });
 addEventListener('beforeunload', e => { if (ride && !ride.finished) { storeRide(); e.preventDefault(); e.returnValue = ''; } });
 
-/* ---------- einde ---------- */
-function chart(r) {
-  const svg = $('sumChart'), W = 520, H = 150, rec = r.rec;
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none');
-  svg.hidden = rec.length < 30;               // te korte rit: geen grafiek
-  if (rec.length < 2) { svg.innerHTML = ''; return; }
-  const n = Math.min(240, rec.length), pick = k => rec[Math.floor(k / (n - 1) * (rec.length - 1))];
-  let eLo = 1e9, eHi = -1e9, pHi = 100;
-  for (const x of rec) { eLo = Math.min(eLo, x.ele); eHi = Math.max(eHi, x.ele); pHi = Math.max(pHi, x.p); }
-  pHi *= 1.15;
-  const eS = Math.max(20, eHi - eLo), dMax = Math.max(1, rec[rec.length - 1].d - rec[0].d);
-  const X = x => ((x.d - rec[0].d) / dMax * W).toFixed(1);
-  let ea = `M0,${H}`, pl = '';
-  for (let k = 0; k < n; k++) {
-    const x = pick(k);
-    ea += `L${X(x)},${(H - 6 - (x.ele - eLo) / eS * (H * .55)).toFixed(1)}`;
-    pl += (k ? 'L' : 'M') + `${X(x)},${(H - 4 - x.p / pHi * (H - 14)).toFixed(1)}`;
-  }
-  ea += `L${W},${H}Z`;
-  svg.innerHTML = `<path d="${ea}" fill="rgba(255,255,255,.08)"/><path d="${pl}" fill="none" stroke="#ff7d4a" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
-}
+/* =====================================================================
+ * Einde
+ * ===================================================================== */
 function summary(r) {
-  const avgP = r.pN ? r.pSum / r.pN : 0;
-  const hrs = r.rec.filter(x => x.hr > 0).map(x => x.hr);
+  const avg = (s, n) => n ? Math.round(s / n) : null;
+  const pN = r.pN || r.rec.length, pS = r.pSum != null ? r.pSum : r.rec.reduce((s, x) => s + x.p, 0);
+  const hrs = r.rec.filter(x => x.hr > 0), cads = r.rec.filter(x => x.cad > 0);
   return [
-    [RR.km(r.m), 'afstand'], [RR.fmtTime(r.elapsed), 'tijd'],
-    [RR.n1(r.elapsed > 0 ? r.m / r.elapsed * 3.6 : 0) + ' km/u', 'gem. snelheid'], ['+' + Math.round(r.up) + ' m', 'hoogtemeters'],
-    [Math.round(avgP) + ' W', 'gem. vermogen'], [Math.round(r.pMax) + ' W', 'max. vermogen'],
-    [Math.round(r.kj) + ' kJ', 'arbeid'], [hrs.length ? Math.round(hrs.reduce((a, b) => a + b, 0) / hrs.length) + ' bpm' : '–', 'gem. hartslag']
+    ['Duur', RR.fmtTime(r.elapsed)], ['Afstand', RR.km(r.m)], ['Hoogtemeters', '+' + Math.round(r.up) + ' m'],
+    ['Gem. vermogen', (avg(pS, pN) || 0) + ' W'], ['Max. vermogen', Math.round(r.pMax || 0) + ' W'],
+    ['Gem. hartslag', hrs.length ? avg(hrs.reduce((s, x) => s + x.hr, 0), hrs.length) + ' bpm' : '–'],
+    ['Gem. cadans', cads.length ? avg(cads.reduce((s, x) => s + x.cad, 0), cads.length) + ' rpm' : '–'],
+    ['Energie', '~' + Math.round(r.kj || 0) + ' kcal']
   ];
 }
-function finish(done) {
+function chart(r) {
+  const svg = $('doneChart'), Wd = 600, H = 150, rec = r.rec;
+  svg.setAttribute('viewBox', `0 0 ${Wd} ${H}`); svg.setAttribute('preserveAspectRatio', 'none');
+  svg.hidden = rec.length < 20;
+  if (rec.length < 2) { svg.innerHTML = ''; return; }
+  const n = Math.min(300, rec.length), pick = k => rec[Math.floor(k / (n - 1) * (rec.length - 1))];
+  let pHi = 100, eLo = 1e9, eHi = -1e9;
+  for (const x of rec) { pHi = Math.max(pHi, x.p, x.tg || 0); if (x.ele != null) { eLo = Math.min(eLo, x.ele); eHi = Math.max(eHi, x.ele); } }
+  pHi *= 1.12;
+  const X = k => (k / (n - 1) * Wd).toFixed(1);
+  let pl = '', tg = '', ea = `M0,${H}`;
+  for (let k = 0; k < n; k++) {
+    const x = pick(k), sm = rec.slice(Math.max(0, Math.floor(k / (n - 1) * (rec.length - 1)) - 4), Math.floor(k / (n - 1) * (rec.length - 1)) + 1);
+    const p = sm.reduce((s, y) => s + y.p, 0) / sm.length;
+    pl += (k ? 'L' : 'M') + `${X(k)},${(H - 4 - p / pHi * (H - 14)).toFixed(1)}`;
+    if (x.tg != null) tg += (tg ? 'L' : 'M') + `${X(k)},${(H - 4 - x.tg / pHi * (H - 14)).toFixed(1)}`;
+    if (x.ele != null) ea += `L${X(k)},${(H - 4 - (x.ele - eLo) / Math.max(20, eHi - eLo) * (H * .5)).toFixed(1)}`;
+  }
+  ea += `L${Wd},${H}Z`;
+  svg.innerHTML = (eHi > eLo ? `<path d="${ea}" class="dc-ele"/>` : '') + (tg ? `<path d="${tg}" class="dc-tg" vector-effect="non-scaling-stroke"/>` : '') +
+    `<path d="${pl}" class="dc-pow" vector-effect="non-scaling-stroke"/>`;
+}
+let done = null;
+function finish(complete) {
   if (!ride || ride.finished) return;
   ride.finished = true;
   clearInterval(timer); timer = null;
-  RR.trainer.setGrade(0);
+  T().setGrade(0);
+  T().setSimCadence(null);
   storeRide();
   try { if (wake) wake.release(); } catch (e) {}
   wake = null;
-  $('sumTitle').textContent = done ? 'Finish!' : 'Rit gestopt';
-  $('sumRoute').textContent = ride.route;
-  $('sumStats').innerHTML = summary(ride).map(([v, l]) => `<div class="chip"><b>${RR.esc(v)}</b><small>${RR.esc(l)}</small></div>`).join('');
-  chart(ride);
+  beep(complete ? 1046 : 520, .3, complete ? 2 : 1);
+  done = snapshot();
+  showDone(done, complete);
+}
+function showDone(r, complete) {
+  $('doneTitle').textContent = complete ? (r.mode === 'workout' ? 'Workout voltooid' : 'Finish!') : 'Rit gestopt';
+  const d = new Date(r.startT);
+  $('doneSub').textContent = `${r.title} · ${d.toLocaleDateString('nl-BE', {weekday: 'long', day: 'numeric', month: 'long'})}`;
+  $('doneStats').innerHTML = summary(r).map(([l, v]) => `<div><dt>${l}</dt><dd>${RR.esc(v)}</dd></div>`).join('');
+  chart(r);
   document.body.classList.remove('counting');
-  $('sumdlg').showModal();
+  $('donedlg').showModal();
 }
 function fileName(r) {
   const d = new Date(r.startT), p = n => String(n).padStart(2, '0');
-  return `${RR.safeName(r.route)} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}u${p(d.getMinutes())}.tcx`;
+  return `${RR.safeName(r.title || 'Rit')} ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}u${p(d.getMinutes())}.tcx`;
 }
-$('sumSave').onclick = () => { if (ride) RR.saveFile(fileName(ride), RR.toTCX(ride), 'application/vnd.garmin.tcx+xml'); };
-$('sumClose').onclick = () => $('sumdlg').close();
-$('sumdlg').addEventListener('close', () => {
+async function exportRide(r) {
+  const ok = await RR.saveFile(fileName(r), RR.toTCX(r), 'application/vnd.garmin.tcx+xml');
+  if (ok) { r.exported = true; try { await RR.db.put('kv', 'lastride', r); } catch (e) {} showRecover(); }
+}
+$('doneSave').onclick = () => { if (done) exportRide(done); };
+$('doneClose').onclick = () => $('donedlg').close();
+$('donedlg').addEventListener('close', () => {
+  if (!ride) return;
   ride = null;
   document.body.classList.remove('riding', 'counting');
-  profHome.insertBefore(prof, profNext);
-  A.rider.remove();
-  A.setRider(null); A.setView(null);
-  setTimeout(() => { A.map.invalidateSize(); A.refit(); }, 60);
-  showLast();
+  delete document.body.dataset.mode;
+  $('live').hidden = true;
+  if (mapEl.parentNode !== mapHome) mapHome.appendChild(mapEl);
+  if (fig.parentNode !== profHome) profHome.appendChild(fig);
+  Rt.rider.remove(); Rt.setRider(null); Rt.setView(null);
+  Rt.setTiles(S().mapStyle);
+  setTimeout(() => { Rt.map.invalidateSize(); Rt.refit(); Rt.drawProfile(); }, 60);
+  T().setGrade(0);
+  if (document.fullscreenElement || document.webkitFullscreenElement) try { (document.exitFullscreen || document.webkitExitFullscreen).call(document); } catch (e) {}
+  showRecover();
 });
 
 /* ---------- laatste rit bewaren (ook als de app onverwacht sluit) ---------- */
+function snapshot() {
+  const keep = ['mode', 'title', 'startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec'];
+  const o = {}; keep.forEach(k => { o[k] = ride[k]; });
+  return o;
+}
 function storeRide() {
   if (!ride || !ride.rec.length) return;
-  const keep = ['route', 'startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec'];
-  const o = {}; keep.forEach(k => { o[k] = ride[k]; });
-  try { localStorage.setItem(LAST, JSON.stringify(o)); } catch (e) { console.warn('Rit bewaren mislukt', e); }
+  RR.db.put('kv', 'lastride', snapshot()).catch(e => console.warn('Rit bewaren mislukt', e));
 }
-function getLast() { try { const o = JSON.parse(localStorage.getItem(LAST) || 'null'); return o && Array.isArray(o.rec) && o.rec.length ? o : null; } catch (e) { return null; } }
-function showLast() {
-  const o = getLast();
-  $('lastSec').hidden = !o;
-  if (!o) return;
+async function showRecover() {
+  const o = await RR.db.get('kv', 'lastride');
+  const show = !!(o && Array.isArray(o.rec) && o.rec.length > 10 && !o.exported);
+  $('recover').hidden = !show;
+  if (!show) return;
   const d = new Date(o.startT);
-  $('lastInfo').textContent = `${o.route} · ${d.toLocaleDateString('nl-BE')} ${d.toLocaleTimeString('nl-BE', {hour: '2-digit', minute: '2-digit'})} · ${RR.km(o.m)} · ${RR.fmtTime(o.elapsed)}`;
+  $('recoverInfo').textContent = ` ${o.title || 'Rit'} · ${d.toLocaleDateString('nl-BE')} ${d.toLocaleTimeString('nl-BE', {hour: '2-digit', minute: '2-digit'})} · ${RR.fmtTime(o.elapsed)} · ${RR.km(o.m)}`;
+  $('recoverDl').onclick = () => exportRide(o);
 }
-$('lastDl').onclick = () => { const o = getLast(); if (o) RR.saveFile(fileName(o), RR.toTCX(o), 'application/vnd.garmin.tcx+xml'); };
-$('lastDel').onclick = () => {
-  const b = $('lastDel');
-  if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Zeker wissen?'; return; }
-  delete b.dataset.sure; b.textContent = 'Wissen';
-  try { localStorage.removeItem(LAST); } catch (e) {}
-  showLast();
+$('recoverDel').onclick = async () => {
+  if (!await RR.confirm('Deze rit wissen zonder te exporteren?', 'Wissen', true)) return;
+  await RR.db.del('kv', 'lastride'); showRecover();
 };
-showLast();
+
+RR.ride = {start, get active() { return !!ride; }};
+RR.onBoot(showRecover);
+RR.boot();
 })();

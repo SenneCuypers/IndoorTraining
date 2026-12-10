@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Rollenroutes</title>
-<meta name="claude:search" content="Fietsapp voor de smart trainer: laad GPX-routes, bekijk ze op een donkere kaart ingekleurd per helling met hoogteprofiel en herkende beklimmingen, kort ze in of knip er een stuk uit. Verbind een trainer via Bluetooth en rijd de route met een HUD over de kaart: vermogen met zones, cadans, snelheid, helling en de volgende klim, zoals een indoor-fietsapp. Werkt op gsm, tablet en computer.">
-<meta name="description" content="Rijd je eigen GPX-routes op je smart trainer (Tacx, Wahoo, Elite) vanaf je gsm of tablet.">
-<meta name="theme-color" content="#0f1215">
+<meta name="claude:search" content="Indoor-fietsapp voor de smart trainer: bibliotheek met GPX-routes (ook uit een gedeelde Google Drive-map), routestudio om routes in te korten, om te keren of te herhalen, gestructureerde workouts met ERG-modus en een workout-editor, vrij rijden, en een rustig ritscherm met kaart, hoogteprofiel en grote cijfers. Export als TCX voor Strava en Garmin.">
+<meta name="description" content="Rijd je eigen GPX-routes en workouts op je smart trainer (Tacx, Wahoo, Elite) vanaf je gsm of tablet.">
+<meta name="theme-color" content="#101513">
 <meta name="color-scheme" content="dark">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -14,175 +14,385 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/manrope.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/geist-mono.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="lib/leaflet/leaflet.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
+<body data-view="routes">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <pattern id="wo-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="6" height="6" fill="#2a3730"/><rect width="2" height="6" fill="#455b49"/></pattern>
+  </defs>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z" fill="currentColor"/></symbol>
-  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4.5" height="14" rx="1.2" fill="currentColor"/><rect x="13.5" y="5" width="4.5" height="14" rx="1.2" fill="currentColor"/></symbol>
-  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm8.6 4.7-1.7 1 .1 1.9-1.8 1.8-1.9-.1-1 1.7h-2.6l-1-1.7-1.9.1-1.8-1.8.1-1.9-1.7-1v-2.6l1.7-1-.1-1.9 1.8-1.8 1.9.1 1-1.7h2.6l1 1.7 1.9-.1 1.8 1.8-.1 1.9 1.7 1z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
-  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></symbol>
-  <symbol id="i-bt" viewBox="0 0 24 24"><path d="m7 7 10 10-5 4V3l5 4L7 17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="18" cy="18" r="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8.2 16 17 4M15.8 16 7 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
-  <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
-  <symbol id="i-mtn" viewBox="0 0 24 24"><path d="m3 19 6-10 4 6 2.5-3.5L21 19z" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4.2" height="14" rx="1" fill="currentColor"/><rect x="13.8" y="5" width="4.2" height="14" rx="1" fill="currentColor"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l2-1.5-2-3.4-2.3.9a7.6 7.6 0 0 0-2.6-1.5L14 2.6h-4l-.5 2.4a7.6 7.6 0 0 0-2.6 1.5l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 3l-2 1.5 2 3.4 2.3-.9a7.6 7.6 0 0 0 2.6 1.5l.5 2.4h4l.5-2.4a7.6 7.6 0 0 0 2.6-1.5l2.3.9 2-3.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-bt" viewBox="0 0 24 24"><path d="m7 7 10 10-5 4V3l5 4L7 17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 20V9m-5 5 5-5 5 5M5 4h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-cut" viewBox="0 0 24 24"><circle cx="6" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="18" cy="18" r="2.6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 16 17 4M16 16 7 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-crop" viewBox="0 0 24 24"><path d="M6 2v16h16M2 6h16v16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-redo" viewBox="0 0 24 24"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="m16 16 4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.8l-5.4 2.9 1.2-5.9-4.4-4.1 6-.7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-starf" viewBox="0 0 24 24"><path d="m12 3.5 2.6 5.5 6 .7-4.4 4.1 1.2 5.9L12 16.8l-5.4 2.9 1.2-5.9-4.4-4.1 6-.7z" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-rev" viewBox="0 0 24 24"><path d="M7 4 3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-loop" viewBox="0 0 24 24"><path d="M17 2l3 3-3 3M20 5H8a4 4 0 0 0-4 4v1M7 22l-3-3 3-3M4 19h12a4 4 0 0 0 4-4v-1" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.7" fill="currentColor"/><circle cx="12" cy="12" r="1.7" fill="currentColor"/><circle cx="19" cy="12" r="1.7" fill="currentColor"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M16.5 8.5a5 5 0 0 1 0 7M19 6a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m16 9 6 6M22 9l-6 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2h7.5A1.5 1.5 0 0 1 21 8.5v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5m6-6-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 32 32"><path d="M3 24 11 12l5 7 4-5 9 10z" fill="currentColor"/><circle cx="23" cy="8" r="3" fill="currentColor"/></symbol>
 </svg>
 
-<header>
-  <div class="brand"><img src="icons/icon.svg" alt="" width="30" height="30"><span>Rollenroutes</span></div>
-  <span class="sp"></span>
-  <button id="tbtn" class="pill" data-s="idle"><i></i><span id="tlabel">Trainer verbinden</span></button>
-  <button id="setBtn" class="icon" aria-label="Instellingen" title="Instellingen"><svg><use href="#i-gear"/></svg></button>
-  <button id="startBtn" class="go"><svg><use href="#i-play"/></svg><span>Rijden</span></button>
+<header id="top">
+  <a class="brand" href="#routes"><svg class="logo"><use href="#i-logo"/></svg><span>Rollenroutes</span></a>
+  <nav id="tabs" aria-label="Hoofdmenu">
+    <a href="#routes" data-tab="routes">Routes</a>
+    <a href="#workouts" data-tab="workouts">Workouts</a>
+    <a href="#free" data-tab="free">Vrij rijden</a>
+  </nav>
+  <div class="hright">
+    <button id="devBtn" class="devpill" data-s="idle" title="Toestellen"><i></i><span id="devLabel">Geen trainer</span></button>
+    <button id="setBtn" class="iconbtn" aria-label="Instellingen" title="Instellingen"><svg><use href="#i-gear"/></svg></button>
+  </div>
 </header>
 
-<aside>
-  <div class="sechead">
-    <h2>Mijn routes</h2>
-    <label class="btn small"><svg><use href="#i-plus"/></svg>GPX<input id="file" type="file" accept=".gpx,application/gpx+xml,application/octet-stream" multiple></label>
-  </div>
-  <ul id="list" class="cards"></ul>
-
-  <div class="sechead">
-    <h2>Gedeelde routes</h2>
-    <button id="sharedRefresh" class="small ghost">Vernieuwen</button>
-  </div>
-  <ul id="shared" class="cards shared"></ul>
-  <p class="note" id="sharedNote"></p>
-  <a id="driveLink" class="btn small ghost wide" href="#" target="_blank" rel="noopener" hidden>Open de gedeelde map in Google Drive</a>
-
-  <section id="lastSec" class="lastride" hidden>
-    <h2>Laatste rit</h2>
-    <p id="lastInfo"></p>
-    <div class="row"><button id="lastDl" class="small"><svg><use href="#i-dl"/></svg>Opslaan voor Strava</button><button id="lastDel" class="small ghost">Wissen</button></div>
+<main id="main">
+  <!-- ============ ROUTES ============ -->
+  <section class="view" id="v-routes">
+    <div class="page">
+      <div class="phead">
+        <div><p class="eyebrow">Routebibliotheek</p><h1>Waar rijden we vandaag?</h1></div>
+        <div class="pactions">
+          <label class="btn"><svg><use href="#i-plus"/></svg><span>GPX toevoegen</span><input id="file" type="file" accept=".gpx,application/gpx+xml,application/octet-stream" multiple></label>
+        </div>
+      </div>
+      <div id="recover" class="banner" hidden>
+        <div><b>Je laatste rit is nog niet geëxporteerd.</b><span id="recoverInfo"></span></div>
+        <div class="row"><button id="recoverDl" class="btn primary small"><svg><use href="#i-dl"/></svg><span>Exporteer TCX</span></button><button id="recoverDel" class="btn ghost small">Wissen</button></div>
+      </div>
+      <div id="featured"></div>
+      <div class="toolbar">
+        <label class="search"><svg><use href="#i-search"/></svg><input id="q" type="search" placeholder="Zoek een route" autocomplete="off"></label>
+        <div class="chips" id="colls" role="tablist"></div>
+        <div class="tright">
+          <select id="sort" aria-label="Sorteren">
+            <option value="recent">Recent</option><option value="len">Afstand</option><option value="up">Hoogtemeters</option><option value="name">Naam</option>
+          </select>
+          <div class="seg" id="lv"><button data-lv="grid" aria-label="Rasterweergave" title="Raster"><svg><use href="#i-grid"/></svg></button><button data-lv="list" aria-label="Lijstweergave" title="Lijst"><svg><use href="#i-list"/></svg></button></div>
+        </div>
+      </div>
+      <div id="rgrid" class="rgrid"></div>
+      <footer class="libfoot">
+        <p id="driveNote"></p>
+        <div class="row">
+          <button id="driveRefresh" class="btn ghost small" hidden><svg><use href="#i-refresh"/></svg><span>Vernieuwen</span></button>
+          <a id="driveOpen" class="btn ghost small" target="_blank" rel="noopener" hidden><svg><use href="#i-folder"/></svg><span>Map openen in Google Drive</span></a>
+        </div>
+      </footer>
+    </div>
   </section>
-</aside>
 
-<div id="mapwrap">
-  <div id="map"></div>
-  <div class="legend" id="legend"></div>
-  <button id="followBtn" class="float" hidden>Volg mij</button>
-</div>
+  <!-- ============ ROUTESTUDIO ============ -->
+  <section class="view studio" id="v-studio">
+    <div class="stbar">
+      <button id="stBack" class="iconbtn" aria-label="Terug naar routes"><svg><use href="#i-back"/></svg></button>
+      <div class="sttitle"><input id="stName" class="title-input" aria-label="Naam van de route"><span id="stSrc" class="meta"></span></div>
+      <div class="grp">
+        <button id="stUndo" class="iconbtn" aria-label="Ongedaan maken" title="Ongedaan maken"><svg><use href="#i-undo"/></svg></button>
+        <button id="stRedo" class="iconbtn" aria-label="Opnieuw" title="Opnieuw"><svg><use href="#i-redo"/></svg></button>
+      </div>
+      <button id="stSave" class="btn">Opslaan</button>
+      <button id="stMore" class="iconbtn" aria-label="Meer" title="Meer"><svg><use href="#i-more"/></svg></button>
+      <button id="stRide" class="btn primary"><svg><use href="#i-play"/></svg><span>Rijden</span></button>
+    </div>
+    <div class="stmap">
+      <div id="mapHome"><div id="map"></div></div>
+      <div class="mapui">
+        <div class="seg small" id="mapStyle"><button data-ms="dark">Kaart</button><button data-ms="topo">Topo</button><button data-ms="sat">Satelliet</button></div>
+      </div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <aside class="stpanel">
+      <section class="psec">
+        <h4>Route</h4>
+        <dl class="stats" id="stStats"></dl>
+        <p class="hint" id="stEst"></p>
+      </section>
+      <section class="psec">
+        <h4>Selectie</h4>
+        <div class="range"><label>Van<span class="unit"><input id="selA" type="number" inputmode="decimal" step="0.1" min="0">km</span></label><label>Tot<span class="unit"><input id="selB" type="number" inputmode="decimal" step="0.1" min="0">km</span></label></div>
+        <p class="selinfo" id="selInfo"></p>
+        <div class="tools">
+          <button id="tKeep" class="btn small" disabled><svg><use href="#i-crop"/></svg><span>Alleen dit houden</span></button>
+          <button id="tCut" class="btn small" disabled><svg><use href="#i-cut"/></svg><span>Eruit knippen</span></button>
+          <button id="tDup" class="btn small" disabled><svg><use href="#i-copy"/></svg><span>Verdubbelen</span></button>
+          <button id="tClear" class="btn ghost small" disabled>Wissen</button>
+        </div>
+      </section>
+      <section class="psec">
+        <h4>Hele route</h4>
+        <div class="tools">
+          <button id="tRev" class="btn small"><svg><use href="#i-rev"/></svg><span>Omkeren</span></button>
+          <button id="tRep" class="btn small"><svg><use href="#i-loop"/></svg><span>Ronde herhalen</span></button>
+          <button id="tReset" class="btn ghost small">Origineel herstellen</button>
+        </div>
+      </section>
+      <section class="psec">
+        <h4 id="climbsH">Beklimmingen</h4>
+        <ol class="climbs" id="climbs"></ol>
+      </section>
+    </aside>
+    <div class="stprof" id="profHome">
+      <div class="profhead"><span id="profInfo" class="meta"></span><label class="check"><input type="checkbox" id="rawEle">Ruwe hoogte tonen</label></div>
+      <div class="fig" id="fig"><canvas id="cv"></canvas><div id="tip" hidden></div></div>
+    </div>
+  </section>
 
-<section id="routeCard" class="rcard" aria-label="Route">
-  <input id="name" class="title-input" aria-label="Naam van de route">
-  <div class="chips" id="stats"></div>
-  <h3 id="climbsH">Beklimmingen</h3>
-  <ol id="climbs" class="climbs"></ol>
-  <button id="dl" class="small ghost"><svg><use href="#i-dl"/></svg>GPX downloaden</button>
+  <!-- ============ WORKOUTS ============ -->
+  <section class="view" id="v-workouts">
+    <div class="page">
+      <div class="phead">
+        <div><p class="eyebrow">Workouts</p><h1>Gestructureerd trainen</h1></div>
+        <div class="pactions">
+          <label class="btn ghost"><svg><use href="#i-up"/></svg><span>Importeren</span><input id="wfile" type="file" accept=".zwo,.json,application/json,application/xml,text/xml" multiple></label>
+          <button id="wNew" class="btn"><svg><use href="#i-plus"/></svg><span>Nieuwe workout</span></button>
+        </div>
+      </div>
+      <p class="lead">Je trainer houdt het vermogen vast (ERG-modus): jij trapt, de weerstand past zich aan je cadans aan. Alle vermogens zijn een percentage van je FTP (<span id="ftpNow">250</span> W).</p>
+      <div class="toolbar"><div class="chips" id="wcats"></div></div>
+      <div id="wgrid" class="wgrid"></div>
+    </div>
+  </section>
+
+  <!-- ============ WORKOUTSTUDIO ============ -->
+  <section class="view wstudio" id="v-wstudio">
+    <div class="stbar">
+      <button id="wsBack" class="iconbtn" aria-label="Terug naar workouts"><svg><use href="#i-back"/></svg></button>
+      <div class="sttitle"><input id="wsName" class="title-input" aria-label="Naam van de workout"><select id="wsCat" aria-label="Soort"></select></div>
+      <div class="grp">
+        <button id="wsUndo" class="iconbtn" aria-label="Ongedaan maken" title="Ongedaan maken"><svg><use href="#i-undo"/></svg></button>
+        <button id="wsRedo" class="iconbtn" aria-label="Opnieuw" title="Opnieuw"><svg><use href="#i-redo"/></svg></button>
+      </div>
+      <button id="wsSave" class="btn">Opslaan</button>
+      <button id="wsMore" class="iconbtn" aria-label="Meer" title="Meer"><svg><use href="#i-more"/></svg></button>
+      <button id="wsStart" class="btn primary"><svg><use href="#i-play"/></svg><span>Starten</span></button>
+    </div>
+    <div class="wsbody">
+      <div class="wsmain">
+        <div class="wssum" id="wsSum"></div>
+        <div class="wstl"><svg id="wsSvg" role="img" aria-label="Profiel van de workout"></svg></div>
+        <div class="wsadd"><span class="meta">Toevoegen</span><div class="chips" id="wsAdd"></div></div>
+        <ol class="wslist" id="wsList"></ol>
+      </div>
+      <aside class="wsprops" id="wsProps"></aside>
+    </div>
+  </section>
+
+  <!-- ============ VRIJ RIJDEN ============ -->
+  <section class="view" id="v-free">
+    <div class="page narrow">
+      <div class="phead"><div><p class="eyebrow">Vrij rijden</p><h1>Gewoon trappen</h1></div></div>
+      <p class="lead">Geen route, geen schema. Kies of de trainer een vast vermogen vasthoudt of een helling nabootst. Je kan tijdens het rijden wisselen.</p>
+      <div class="freecard">
+        <div class="seg big" id="frMode"><button data-fm="erg">Vast vermogen</button><button data-fm="sim">Helling</button></div>
+        <div class="bigval"><button id="frMinus" class="iconbtn lg" aria-label="Lager">−</button><div><b id="frVal">180</b><small id="frUnit">watt</small></div><button id="frPlus" class="iconbtn lg" aria-label="Hoger">+</button></div>
+        <p class="hint" id="frHint"></p>
+        <div class="devline" id="frDev"></div>
+        <button id="frStart" class="btn primary wide lg"><svg><use href="#i-play"/></svg><span>Start</span></button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ============ RIJDEN ============ -->
+<section id="live" aria-label="Rit" hidden>
+  <div class="ltop">
+    <div class="lt-title"><p class="eyebrow" id="lMode">Route</p><h2 id="lName"></h2></div>
+    <div class="lt-dev"><span class="ldot" id="lTr"></span><span id="lTrL">Trainer</span><span class="ldot" id="lHrDot"></span><span id="lHrL"></span></div>
+    <div class="seg small" id="lViews"><button data-v="map">Kaart</button><button data-v="sat">Satelliet</button><button data-v="prof">Profiel</button><button data-v="data">Cijfers</button></div>
+    <button id="lSound" class="iconbtn" aria-label="Geluid" title="Geluid"><svg><use href="#i-sound"/></svg></button>
+    <button id="lFull" class="iconbtn" aria-label="Volledig scherm" title="Volledig scherm"><svg><use href="#i-full"/></svg></button>
+  </div>
+  <div class="lstage" id="lStage">
+    <div id="stageMap"></div>
+    <div id="stageProf"></div>
+    <canvas id="woCv"></canvas>
+    <div class="lmsg" id="lMsg" hidden></div>
+    <button id="followBtn" class="btn small float" hidden>Volg mij</button>
+    <p class="lwarn" id="connWarn" hidden>Verbinding met de trainer verloren – opnieuw verbinden…</p>
+    <p class="lwarn calm" id="pausedTag" hidden>Gepauzeerd</p>
+    <div id="count" hidden><b id="countN">3</b></div>
+  </div>
+  <div class="lpanel" id="lPanel">
+    <div class="cell pow" id="cPow"><span class="lbl">Vermogen <em id="iZone"></em></span><b id="iPow">0</b><span class="sub" id="iPowSub">watt</span><span class="zbar"><i id="iZbar"></i></span></div>
+    <div class="cell" data-m="cad" id="cCad"><span class="lbl">Cadans</span><b id="iCad">–</b><span class="sub" id="iCadSub">rpm</span></div>
+    <div class="cell" data-m="hr"><span class="lbl">Hartslag</span><b id="iHr">–</b><span class="sub" id="iHrSub">bpm</span></div>
+    <div class="cell" data-m="spd"><span class="lbl">Snelheid</span><b id="iSpd">0,0</b><span class="sub">km/u</span></div>
+    <div class="cell" id="cGr"><span class="lbl">Helling</span><b id="iGr">0,0</b><span class="sub" id="iGrSub">%</span></div>
+    <div class="cell" id="cInt"><span class="lbl" id="iIntL">Interval</span><b id="iInt">0:00</b><span class="sub" id="iIntSub"></span></div>
+    <div class="cell" data-m="time"><span class="lbl">Tijd</span><b id="iTime">0:00</b><span class="sub" id="iTimeSub"></span></div>
+    <div class="cell" data-m="dist"><span class="lbl">Afstand</span><b id="iDist">0,00</b><span class="sub" id="iDistSub">km</span></div>
+  </div>
+  <div class="lstrip" id="lStrip">
+    <div class="lprog"><span class="pv" id="pDone"></span><div class="pbar"><i id="pBar"></i></div><span class="pv" id="pLeft"></span></div>
+    <div id="profSlot"></div>
+  </div>
+  <div class="lctrl">
+    <button id="pauseBtn" class="ctl" aria-label="Pauze"><svg><use href="#i-pause"/></svg><span>Pauze</span></button>
+    <div class="adj" id="adj"><button id="adjMinus" aria-label="Lager">−</button><div><b id="adjVal">50%</b><small id="adjLbl">moeilijkheid</small></div><button id="adjPlus" aria-label="Hoger">+</button></div>
+    <div class="seg" id="lFree"><button data-fm="erg">Vermogen</button><button data-fm="sim">Helling</button></div>
+    <div class="simbar" id="simbar" hidden><span class="meta">Simulator</span><input id="simPow" type="range" min="0" max="600" step="5" aria-label="Vermogen simulator"><output id="simOut"></output></div>
+    <button id="stopBtn" class="ctl danger" aria-label="Stop"><svg><use href="#i-stop"/></svg><span>Stop</span></button>
+  </div>
 </section>
 
-<section id="prof">
-  <div class="bar" id="editbar">
-    <div class="info" id="selinfo"></div>
-    <div class="tools">
-      <button id="keep" class="small" disabled title="Alleen de selectie houden"><svg><use href="#i-crop"/></svg>Inkorten</button>
-      <button id="cut" class="small" disabled title="Selectie eruit knippen"><svg><use href="#i-cut"/></svg>Knippen</button>
-      <button id="undo" class="small ghost" disabled title="Ongedaan maken"><svg><use href="#i-undo"/></svg>Ongedaan</button>
-    </div>
-  </div>
-  <div class="fig" id="fig"><canvas id="cv"></canvas><div id="tip" hidden></div></div>
-</section>
-
-<section id="dash" aria-label="Ritgegevens">
-  <div class="hud-top">
-    <div class="m"><b id="dSpd">0,0</b><small>km/u</small></div>
-    <div class="m"><b id="dCad">–</b><small>rpm</small></div>
-    <div class="pw" id="tPow"><b id="dPow">0</b><small>watt · <span id="dZone">Z1</span></small><span class="zbar"><i id="dZbar"></i></span></div>
-    <div class="m"><b id="dHr">–</b><small>bpm</small></div>
-    <div class="m"><b id="dTime">0:00</b><small>tijd</small></div>
-  </div>
-  <div class="hud-prog">
-    <span class="pv"><b id="dDist">0,00</b><small id="dDistL">km</small></span>
-    <div class="pbar"><i id="dProg"></i></div>
-    <span class="pv"><b id="dUp">0</b><small>m klim</small></span>
-  </div>
-  <div class="hud-mid">
-    <div class="hud-left">
-      <div class="ccard" id="dClimb" hidden></div>
-      <p class="next" id="dNext"></p>
-      <p class="warn" id="connWarn" hidden>Verbinding met de trainer verloren, opnieuw verbinden…</p>
-      <p class="warn" id="pausedTag" hidden>Gepauzeerd</p>
-    </div>
-    <div class="grade" id="tGr"><b id="dGr">0,0%</b><small>helling</small></div>
-  </div>
-  <div class="hud-ctrl">
-    <div class="simbar" id="simbar" hidden>
-      <button id="simMinus" class="small">−25 W</button>
-      <input id="simPow" type="range" min="0" max="800" step="5" aria-label="Vermogen simulator">
-      <output id="simOut"></output>
-      <button id="simPlus" class="small">+25 W</button>
-    </div>
-    <div class="ridebar">
-      <button id="pauseBtn" class="round" aria-label="Pauze"><svg><use href="#i-pause"/></svg><span>Pauze</span></button>
-      <div class="diff"><button id="diffMinus" aria-label="Minder zwaar">−</button><span><b id="diffVal">50%</b><small>moeilijkheid</small></span><button id="diffPlus" aria-label="Zwaarder">+</button></div>
-      <button id="stopBtn" class="round danger" aria-label="Stop"><svg><use href="#i-stop"/></svg><span>Stop</span></button>
-    </div>
-  </div>
-  <div id="profSlot"></div>
-</section>
-
-<div id="count" hidden><b id="countN">3</b></div>
-
-<dialog id="tdlg" aria-labelledby="tdlgT">
-  <div class="dhead"><h2 id="tdlgT">Trainer</h2><button id="tclose" class="small ghost">Sluiten</button></div>
-  <p id="nobt" class="warn" hidden>Deze browser ondersteunt geen Bluetooth. Gebruik de gratis app <b>Bluefy</b> op iPhone of iPad, of <b>Chrome</b> op Android of een computer. De simulator werkt wel overal.</p>
-  <div class="tstat"><i id="tdot"></i><p id="tstate">Niet verbonden.</p></div>
-  <p id="tlive" class="live"></p>
-  <p id="terr" class="err"></p>
+<!-- ============ RIT VOLTOOID ============ -->
+<dialog id="donedlg" aria-labelledby="doneTitle">
+  <p class="eyebrow" id="doneSub"></p>
+  <h2 id="doneTitle">Rit voltooid</h2>
+  <svg id="doneChart" class="donechart" role="img" aria-label="Vermogen tijdens de rit"></svg>
+  <dl class="stats big" id="doneStats"></dl>
   <div class="col">
-    <button id="tconnect" class="go wide"><svg><use href="#i-bt"/></svg><span>Trainer zoeken</span></button>
-    <button id="hrconnect">Hartslagband verbinden</button>
-    <button id="tsim" class="ghost">Simulator gebruiken (zonder trainer)</button>
-    <button id="tdisc" class="ghost" hidden>Verbinding verbreken</button>
+    <button id="doneSave" class="btn primary wide lg"><svg><use href="#i-dl"/></svg><span>Exporteer activiteit als TCX</span></button>
+    <button id="doneClose" class="btn ghost wide">Sluiten</button>
   </div>
-  <p class="note">Werkt met Tacx Neo, Flux en Flow Smart, Wahoo KICKR en KICKR Core, en Elite Direto, Suito en Justo. Sluit eerst de Tacx-, Wahoo- of Zwift-app: een trainer kan maar met één app tegelijk verbonden zijn.</p>
+  <p class="hint">Upload het bestand in Strava (zet het type op "Virtuele rit") of in Garmin Connect via Importeren. De rit blijft bewaard tot je een nieuwe start.</p>
 </dialog>
 
-<dialog id="setdlg" aria-labelledby="setT">
-  <div class="dhead"><h2 id="setT">Instellingen</h2><button id="setClose" class="small ghost">Sluiten</button></div>
-  <div class="form">
-    <label for="set-rider">Gewicht renner</label><span class="unit"><input id="set-rider" type="number" inputmode="decimal" min="30" max="200" step="1">kg</span>
-    <label for="set-bike">Gewicht fiets</label><span class="unit"><input id="set-bike" type="number" inputmode="decimal" min="4" max="30" step="0.5">kg</span>
-    <label for="set-ftp">FTP</label><span class="unit"><input id="set-ftp" type="number" inputmode="numeric" min="80" max="600" step="5">watt</span>
-    <label for="set-difficulty">Moeilijkheid</label><span class="unit"><input id="set-difficulty" type="number" inputmode="numeric" min="0" max="100" step="10">%</span>
-    <label for="set-proto">Protocol</label>
-    <select id="set-proto">
-      <option value="auto">Automatisch</option>
-      <option value="ftms">FTMS</option>
-      <option value="fec">Tacx FE-C</option>
-    </select>
+<!-- ============ INSTELLINGEN ============ -->
+<dialog id="setdlg" class="wide" aria-labelledby="setT">
+  <div class="dhead"><h2 id="setT">Instellingen</h2><button id="setClose" class="iconbtn" aria-label="Sluiten"><svg><use href="#i-x"/></svg></button></div>
+  <div class="settabs">
+    <nav class="stabs" id="stabs">
+      <button data-st="dev">Toestellen</button><button data-st="ath">Renner</button><button data-st="bike">Fiets</button>
+      <button data-st="sim">Simulatie</button><button data-st="lib">Bibliotheek</button><button data-st="look">Weergave</button>
+    </nav>
+    <div class="spanes">
+      <section class="spane" data-st="dev">
+        <div class="device">
+          <div class="dv-head"><span class="ldot" id="tDot"></span><div><b>Smart trainer</b><p id="tState" class="meta">Niet verbonden</p></div></div>
+          <div class="dv-live" id="tLive"></div>
+          <p id="tCaps" class="meta"></p>
+          <p id="tErr" class="err"></p>
+          <div class="row">
+            <button id="tConnect" class="btn primary"><svg><use href="#i-bt"/></svg><span>Trainer zoeken</span></button>
+            <button id="tSim" class="btn ghost">Simulator</button>
+            <button id="tDisc" class="btn ghost" hidden>Loskoppelen</button>
+          </div>
+        </div>
+        <div class="device">
+          <div class="dv-head"><span class="ldot" id="hDot"></span><div><b>Hartslagband</b><p id="hState" class="meta">Niet verbonden</p></div></div>
+          <div class="row"><button id="hConnect" class="btn"><svg><use href="#i-bt"/></svg><span>Hartslagband zoeken</span></button></div>
+        </div>
+        <p id="noBt" class="warnbox" hidden>Deze browser kan geen Bluetooth-toestellen verbinden. Gebruik de gratis app <b>Bluefy</b> op iPhone of iPad, of <b>Chrome</b> op Android of een computer. De simulator werkt overal.</p>
+        <div class="form">
+          <label for="set-proto">Protocol</label>
+          <select id="set-proto"><option value="auto">Automatisch</option><option value="ftms">FTMS</option><option value="fec">Tacx FE-C</option></select>
+        </div>
+        <p class="hint">Werkt met Tacx Neo, Flux en Flow Smart, Wahoo KICKR en KICKR Core, en Elite Direto, Suito en Justo. Sluit eerst de app van de fabrikant of Zwift: een trainer kan maar met één app tegelijk verbonden zijn. Een vermogensmeter of cadanssensor apart koppelen is niet nodig: je trainer meet dat zelf.</p>
+      </section>
+      <section class="spane" data-st="ath">
+        <div class="form">
+          <label for="set-name">Naam</label><input id="set-name" type="text" autocomplete="given-name">
+          <label for="set-rider">Gewicht</label><span class="unit"><input id="set-rider" type="number" inputmode="decimal" min="30" max="200" step="1">kg</span>
+          <label for="set-ftp">FTP</label><span class="unit"><input id="set-ftp" type="number" inputmode="numeric" min="80" max="600" step="5">watt</span>
+          <label for="set-hrmax">Max. hartslag</label><span class="unit"><input id="set-hrmax" type="number" inputmode="numeric" min="120" max="230" step="1">bpm</span>
+        </div>
+        <h4>Vermogenszones</h4>
+        <div class="zones" id="zonesP"></div>
+        <h4>Hartslagzones</h4>
+        <div class="zones" id="zonesH"></div>
+      </section>
+      <section class="spane" data-st="bike">
+        <div class="form">
+          <label for="set-bike">Gewicht fiets</label><span class="unit"><input id="set-bike" type="number" inputmode="decimal" min="4" max="30" step="0.5">kg</span>
+        </div>
+        <details class="adv"><summary>Geavanceerd</summary>
+          <div class="form">
+            <label for="set-crr">Rolweerstand</label><span class="unit"><input id="set-crr" type="number" inputmode="decimal" min="0.002" max="0.012" step="0.0005">Crr</span>
+            <label for="set-cda">Luchtweerstand</label><span class="unit"><input id="set-cda" type="number" inputmode="decimal" min="0.18" max="0.6" step="0.01">CdA m²</span>
+            <label for="set-eff">Rendement aandrijving</label><span class="unit"><input id="set-eff" type="number" inputmode="numeric" min="90" max="100" step="0.5">%</span>
+          </div>
+          <p class="hint">Standaard: 0,004 (goede wegband), 0,32 m² (handen op de remgrepen), 97%. Deze waarden bepalen je virtuele snelheid en wat de trainer doorgeeft.</p>
+        </details>
+      </section>
+      <section class="spane" data-st="sim">
+        <div class="form">
+          <label for="set-difficulty">Moeilijkheid</label><span class="unit"><input id="set-difficulty" type="number" inputmode="numeric" min="0" max="100" step="10">%</span>
+          <label for="set-maxgrade">Max. helling</label><span class="unit"><input id="set-maxgrade" type="number" inputmode="numeric" min="5" max="25" step="1">%</span>
+          <label for="set-smooth">Overgangen</label>
+          <select id="set-smooth"><option value="0.5">Rustig</option><option value="1">Normaal</option><option value="3">Direct</option></select>
+          <label for="set-descent">Afdalingen</label>
+          <select id="set-descent"><option value="1">Meenemen</option><option value="0">Vlak houden</option></select>
+          <label for="set-wind">Tegenwind</label><span class="unit"><input id="set-wind" type="number" inputmode="numeric" min="-30" max="40" step="1">km/u</span>
+        </div>
+        <p class="hint"><b>Moeilijkheid</b> 50% betekent: een helling van 10% voelt als 5% op de trainer. Je virtuele snelheid rekent wel met de echte helling. <b>Overgangen</b> bepaalt hoe snel de weerstand mag veranderen. <b>Max. helling</b> beschermt je knieën bij steile muren.</p>
+      </section>
+      <section class="spane" data-st="lib">
+        <h4>Gedeelde Google Drive-map</h4>
+        <div class="form">
+          <label for="set-driveFolder">Link naar de map</label><input id="set-driveFolder" type="url" placeholder="https://drive.google.com/drive/folders/…">
+          <label for="set-driveKey">API-sleutel</label><input id="set-driveKey" type="text" autocomplete="off" spellcheck="false" placeholder="AIza…">
+        </div>
+        <p class="hint">Zet de map in Google Drive op <b>"Iedereen met de link kan bekijken"</b>. Submappen worden collecties (bv. België, Frankrijk). GPX-bestanden zijn routes; .zwo- of .json-bestanden zijn workouts. Nieuwe routes toevoegen doe je gewoon in de Google Drive-app. Hoe je een API-sleutel maakt, staat in de handleiding (README).</p>
+        <p class="meta" id="libStatus"></p>
+        <div class="row"><button id="libRefresh" class="btn small"><svg><use href="#i-refresh"/></svg><span>Nu vernieuwen</span></button><button id="libClear" class="btn ghost small">Cache wissen</button></div>
+        <h4>Op dit toestel</h4>
+        <p class="meta" id="libLocal"></p>
+      </section>
+      <section class="spane" data-st="look">
+        <div class="form">
+          <label for="set-mapStyle">Kaart</label>
+          <select id="set-mapStyle"><option value="dark">Donker</option><option value="topo">Topografisch</option><option value="sat">Satelliet</option></select>
+          <label for="set-sound">Geluidssignalen</label>
+          <select id="set-sound"><option value="1">Aan</option><option value="0">Uit</option></select>
+        </div>
+        <h4>Cijfers tijdens het rijden</h4>
+        <div class="checks" id="metricChecks">
+          <label class="check"><input type="checkbox" data-metric="cad">Cadans</label>
+          <label class="check"><input type="checkbox" data-metric="hr">Hartslag</label>
+          <label class="check"><input type="checkbox" data-metric="spd">Snelheid</label>
+          <label class="check"><input type="checkbox" data-metric="time">Tijd</label>
+          <label class="check"><input type="checkbox" data-metric="dist">Afstand</label>
+        </div>
+        <p class="hint">Afstanden in kilometer, hoogtes in meter.</p>
+      </section>
+    </div>
   </div>
-  <p class="note"><b>FTP</b> bepaalt je vermogenszones (Z1 herstel tot Z6 anaeroob). <b>Moeilijkheid</b> 50% betekent: een helling van 10% voelt als 5% op de trainer; je virtuele snelheid rekent wel met de echte helling. <b>Protocol</b>: laat op Automatisch, tenzij de verbinding hapert.</p>
 </dialog>
 
-<dialog id="sumdlg" aria-labelledby="sumTitle">
-  <p class="kicker" id="sumRoute"></p>
-  <h2 id="sumTitle">Finish!</h2>
-  <svg id="sumChart" class="sumchart" role="img" aria-label="Vermogen en hoogte tijdens de rit"></svg>
-  <div class="chips big" id="sumStats"></div>
-  <div class="col">
-    <button id="sumSave" class="go wide"><svg><use href="#i-dl"/></svg><span>Opslaan voor Strava / Garmin</span></button>
-    <button id="sumClose" class="ghost">Sluiten</button>
-  </div>
-  <p class="note">Tip: zet de rit in Strava op "Virtuele rit", zodat hij niet als buitenrit telt.</p>
-</dialog>
-
-<div id="drop" hidden>Laat los om GPX te laden</div>
+<dialog id="cdlg" class="small"><p id="cMsg"></p><div class="row end"><button id="cNo" class="btn ghost">Annuleren</button><button id="cYes" class="btn primary">Doorgaan</button></div></dialog>
+<div id="menu" class="menu" hidden role="menu"></div>
+<div id="drop" hidden>Laat los om toe te voegen</div>
 <div id="toast" role="status" hidden></div>
 <span id="probe" aria-hidden="true"></span>
 
 <script src="lib/leaflet/leaflet.js"></script>
 <script src="js/config.js"></script>
 <script src="js/geo.js"></script>
+<script src="js/store.js"></script>
 <script src="js/trainer.js"></script>
-<script src="js/app.js"></script>
+<script src="js/workout.js"></script>
+<script src="js/drive.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/routes.js"></script>
+<script src="js/workouts.js"></script>
 <script src="js/ride.js"></script>
 </body>
 </html>
