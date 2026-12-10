@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Rollenroutes</title>
+<meta name="claude:search" content="Fietsapp voor de smart trainer: laad GPX-routes, bekijk ze op een kaart ingekleurd per helling met een hoogteprofiel, kort ze in of knip er een stuk uit. Verbind een trainer via Bluetooth en rijd de route met grote cijfers voor vermogen, cadans, snelheid en helling, zoals een indoor-fietsapp. Werkt op gsm, tablet en computer.">
+<meta name="description" content="Rijd je eigen GPX-routes op je smart trainer (Tacx, Wahoo, Elite) vanaf je gsm of tablet.">
+<meta name="theme-color" content="#ff5a1f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="lib/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header>
+  <h1>Rollenroutes</h1>
+  <span class="sp"></span>
+  <button id="tbtn" class="chip" data-s="idle"><i></i><span id="tlabel">Trainer verbinden</span></button>
+  <button id="startBtn" class="pri">Start rit</button>
+</header>
+
+<aside>
+  <section>
+    <h2>Mijn routes</h2>
+    <div class="row">
+      <label class="btn">GPX openen<input id="file" type="file" accept=".gpx,application/gpx+xml,application/octet-stream" multiple></label>
+      <button id="dl">Download GPX</button>
+    </div>
+    <ul id="list" class="list"></ul>
+  </section>
+
+  <section>
+    <h2>Deze route</h2>
+    <input id="name" class="field" aria-label="Naam van de route">
+    <div class="stats" id="stats"></div>
+  </section>
+
+  <section>
+    <div class="row between"><h2>Gedeelde routes</h2><button id="sharedRefresh" class="small">Vernieuwen</button></div>
+    <ul id="shared" class="list"></ul>
+    <p class="note" id="sharedNote"></p>
+    <a id="driveLink" class="btn linkbtn" href="#" target="_blank" rel="noopener" hidden>Open de gedeelde map in Google Drive</a>
+  </section>
+
+  <section id="lastSec" hidden>
+    <h2>Laatste rit</h2>
+    <p class="note" id="lastInfo"></p>
+    <div class="row"><button id="lastDl">Opslaan voor Strava</button><button id="lastDel">Wissen</button></div>
+  </section>
+
+  <section>
+    <h2>Instellingen</h2>
+    <div class="form">
+      <label for="set-rider">Gewicht renner</label><span class="unit"><input id="set-rider" type="number" inputmode="decimal" min="30" max="200" step="1">kg</span>
+      <label for="set-bike">Gewicht fiets</label><span class="unit"><input id="set-bike" type="number" inputmode="decimal" min="4" max="30" step="0.5">kg</span>
+      <label for="set-difficulty">Moeilijkheid</label><span class="unit"><input id="set-difficulty" type="number" inputmode="numeric" min="0" max="100" step="10">%</span>
+      <label for="set-proto">Protocol</label>
+      <select id="set-proto">
+        <option value="auto">Automatisch</option>
+        <option value="ftms">FTMS</option>
+        <option value="fec">Tacx FE-C</option>
+      </select>
+    </div>
+    <p class="note">Moeilijkheid 50% betekent: een helling van 10% voelt als 5% op de trainer. Je virtuele snelheid rekent wel met de echte helling.</p>
+  </section>
+
+  <section>
+    <h2>Helling</h2>
+    <div class="legend" id="legend"></div>
+  </section>
+</aside>
+
+<section id="dash" aria-label="Ritgegevens">
+  <div class="tiles">
+    <div class="tile big"><b id="dPow">0</b><small>watt (3 s)</small></div>
+    <div class="tile grade" id="tGr"><b id="dGr">0,0%</b><small>helling</small></div>
+    <div class="tile"><b id="dSpd">0,0</b><small>km/u</small></div>
+    <div class="tile"><b id="dCad">–</b><small>rpm</small></div>
+    <div class="tile"><b id="dHr">–</b><small>hartslag</small></div>
+    <div class="tile"><b id="dUp">0</b><small>klim (m)</small></div>
+    <div class="tile wide"><b id="dDist">0,0</b><small id="dDistL">km</small></div>
+    <div class="tile wide"><b id="dTime">0:00</b><small>tijd</small></div>
+  </div>
+  <p class="next" id="dNext"></p>
+  <p class="warn" id="connWarn" hidden>Verbinding met de trainer verloren, opnieuw verbinden…</p>
+  <p class="warn" id="pausedTag" hidden>Gepauzeerd</p>
+  <div class="simbar" id="simbar" hidden>
+    <button id="simMinus">−25 W</button>
+    <input id="simPow" type="range" min="0" max="800" step="5" aria-label="Vermogen simulator">
+    <output id="simOut"></output>
+    <button id="simPlus">+25 W</button>
+  </div>
+  <div class="ridebar">
+    <button id="pauseBtn">Pauze</button>
+    <div class="diff"><button id="diffMinus" aria-label="Minder zwaar">−</button><span><b id="diffVal">50%</b><small>moeilijkheid</small></span><button id="diffPlus" aria-label="Zwaarder">+</button></div>
+    <button id="stopBtn" class="danger">Stop</button>
+  </div>
+</section>
+
+<div id="mapwrap">
+  <div id="map"></div>
+  <button id="followBtn" class="float" hidden>Volg mij</button>
+</div>
+
+<section id="prof">
+  <div class="bar" id="editbar">
+    <div class="info" id="selinfo"></div>
+    <button id="keep" disabled>Inkorten tot selectie</button>
+    <button id="cut" disabled>Selectie eruit knippen</button>
+    <button id="undo" disabled>Ongedaan maken</button>
+  </div>
+  <div class="fig" id="fig"><canvas id="cv"></canvas><div id="tip" hidden></div></div>
+</section>
+
+<dialog id="tdlg" aria-labelledby="tdlgT">
+  <div class="dhead"><h2 id="tdlgT">Trainer</h2><button id="tclose" class="small">Sluiten</button></div>
+  <p id="nobt" class="warn" hidden>Deze browser ondersteunt geen Bluetooth. Gebruik de gratis app <b>Bluefy</b> op iPhone of iPad, of <b>Chrome</b> op Android of een computer. De simulator werkt wel overal.</p>
+  <p id="tstate">Niet verbonden.</p>
+  <p id="tlive" class="live"></p>
+  <p id="terr" class="err"></p>
+  <div class="col">
+    <button id="tconnect" class="pri">Trainer zoeken</button>
+    <button id="hrconnect">Hartslagband verbinden</button>
+    <button id="tsim">Simulator gebruiken (zonder trainer)</button>
+    <button id="tdisc" hidden>Verbinding verbreken</button>
+  </div>
+  <p class="note">Werkt met Tacx Neo, Flux en Flow Smart, Wahoo KICKR en KICKR Core, en Elite Direto, Suito en Justo. Sluit eerst de Tacx-, Wahoo- of Zwift-app: een trainer kan maar met één app tegelijk verbonden zijn.</p>
+</dialog>
+
+<dialog id="sumdlg" aria-labelledby="sumTitle">
+  <h2 id="sumTitle">Finish!</h2>
+  <p class="note" id="sumRoute"></p>
+  <div class="stats" id="sumStats"></div>
+  <div class="col">
+    <button id="sumSave" class="pri">Opslaan voor Strava / Garmin (TCX)</button>
+    <button id="sumClose">Sluiten</button>
+  </div>
+  <p class="note">Tip: zet de rit in Strava op "Virtuele rit", zodat hij niet als buitenrit telt.</p>
+</dialog>
+
+<div id="drop" hidden>Laat los om GPX te laden</div>
+<div id="toast" role="status" hidden></div>
+<span id="probe" aria-hidden="true"></span>
+
+<script src="lib/leaflet/leaflet.js"></script>
+<script src="js/config.js"></script>
+<script src="js/geo.js"></script>
+<script src="js/trainer.js"></script>
+<script src="js/app.js"></script>
+<script src="js/ride.js"></script>
+</body>
+</html>
