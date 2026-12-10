@@ -6,6 +6,8 @@ const LAST = 'rollenroutes.lastride.v1';
 
 let ride = null, timer = null, wake = null, follow = true, lastTick = 0, lastPan = 0, lastStore = 0;
 const powBuf = [];
+const lbl = (id, t) => { $(id).querySelector('span').textContent = t; };
+const prof = $('prof'), profHome = prof.parentNode, profNext = prof.nextSibling;
 
 /* ---------- starten ---------- */
 $('startBtn').onclick = () => {
@@ -28,10 +30,13 @@ function start() {
     pSum: 0, pN: 0, pMax: 0, lastRec: -1, lastSent: null, lastSendT: 0,
     startT: Date.now(), paused: false, finished: false
   };
+  ride.climbs = A.climbs.slice();
+  ride.cd = 3;                                   // aftellen 3-2-1
   powBuf.length = 0;
-  document.body.classList.add('riding');
-  $('pauseBtn').textContent = 'Pauze';
-  $('stopBtn').textContent = 'Stop';
+  document.body.classList.add('riding', 'counting');
+  $('countN').textContent = '3';
+  $('profSlot').appendChild(prof);
+  lbl('pauseBtn', 'Pauze'); lbl('stopBtn', 'Stop');
   delete $('stopBtn').dataset.sure;
   $('simbar').hidden = !RR.trainer.isSim();
   $('simPow').value = RR.trainer.simPower();
@@ -59,7 +64,13 @@ function tick() {
   const P = RR.trainer.power();
   powBuf.push([now, P]);
   while (powBuf.length && now - powBuf[0][0] > 3000) powBuf.shift();
-  if (!ride.paused && !ride.finished) {
+  if (ride.cd > 0) {                             // aftellen: nog niet bewegen
+    const before = Math.ceil(ride.cd);
+    ride.cd -= dt;
+    const n = Math.ceil(ride.cd);
+    if (ride.cd <= 0) document.body.classList.remove('counting');
+    else if (n !== before) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; }
+  } else if (!ride.paused && !ride.finished) {
     const R = A.R, pts = A.cur.pts;
     const pos = RR.posAt(R, pts, ride.m);
     const M = RR.settings.rider + RR.settings.bike;
@@ -111,22 +122,43 @@ function render(now) {
   const p3 = powBuf.length ? powBuf.reduce((s, x) => s + x[1], 0) / powBuf.length : 0;
   const cad = RR.trainer.cadence(), hr = RR.trainer.hr();
   $('dPow').textContent = Math.round(p3);
+  const ftp = RR.settings.ftp || 250, z = RR.zone(p3, ftp);
+  $('tPow').style.setProperty('--zc', z.c);
+  $('dZone').textContent = z.l;
+  $('dZbar').style.width = Math.min(100, p3 / (ftp * 1.5) * 100) + '%';
   $('dCad').textContent = cad != null ? Math.round(cad) : '–';
   $('dSpd').textContent = RR.n1(ride.v * 3.6);
   $('dHr').textContent = hr ? Math.round(hr) : '–';
   $('dGr').textContent = RR.pct(pos.g);
   $('tGr').style.setProperty('--gc', RR.BANDS[RR.band(pos.g)].c);
   $('dDist').textContent = (ride.m / 1000).toLocaleString('nl-BE', {minimumFractionDigits: 2, maximumFractionDigits: 2});
-  $('dDistL').textContent = 'van ' + RR.km(R.len) + ' · nog ' + RR.km(R.len - ride.m);
+  $('dDistL').textContent = '/ ' + RR.km(R.len);
+  $('dProg').style.width = (ride.m / R.len * 100).toFixed(2) + '%';
   $('dTime').textContent = RR.fmtTime(ride.elapsed);
   $('dUp').textContent = Math.round(ride.up);
+  // beklimming: bezig of in aantocht
+  const onC = ride.climbs.find(k => ride.m >= k.a && ride.m < k.b);
+  const nextC = ride.climbs.find(k => k.a > ride.m && k.a - ride.m < 3000);
+  const cc = $('dClimb');
+  if (onC) {
+    const left = onC.b - ride.m, eTop = onC.top - pos.ele;
+    cc.innerHTML = `<div class="ct"><i style="background:${RR.BANDS[RR.band(onC.avg)].c}">${onC.nr}</i>Klim ${onC.nr}</div>` +
+      `<div class="cs">nog <b>${left >= 1000 ? RR.km(left) : Math.round(left) + ' m'}</b> · nog ${Math.max(0, Math.round(eTop))} hm · gem. ${RR.pct(onC.avg)}</div>` +
+      `<div class="cp" style="--cc:${RR.BANDS[RR.band(onC.avg)].c}"><i style="width:${((ride.m - onC.a) / onC.len * 100).toFixed(1)}%"></i></div>`;
+    cc.hidden = false;
+  } else if (nextC) {
+    const to = nextC.a - ride.m;
+    cc.innerHTML = `<div class="ct"><i style="background:${RR.BANDS[RR.band(nextC.avg)].c}">${nextC.nr}</i>Klim ${nextC.nr} over ${to >= 1000 ? RR.km(to) : Math.round(to / 10) * 10 + ' m'}</div>` +
+      `<div class="cs"><b>${RR.km(nextC.len)}</b> aan <b>${RR.pct(nextC.avg)}</b> · +${Math.round(nextC.gain)} m · max ${RR.pct(nextC.max)}</div>`;
+    cc.hidden = false;
+  } else cc.hidden = true;
   // vooruitblik
   const ahead = Math.min(1000, R.len - ride.m);
   if (ahead > 100) {
     const e1 = RR.posAt(R, pts, ride.m + ahead).ele;
     const i0 = RR.idxAt(R, ride.m), i1 = RR.idxAt(R, ride.m + ahead);
     const s = RR.segStats(R, i0, i1);
-    $('dNext').innerHTML = `Volgende ${ahead >= 1000 ? 'km' : Math.round(ahead) + ' m'}: gem. <b>${RR.pct((e1 - pos.ele) / ahead * 100)}</b> · max ${RR.pct(s.mx)} · +${Math.round(s.up)} m`;
+    $('dNext').innerHTML = onC || nextC ? '' : `Volgende ${ahead >= 1000 ? 'km' : Math.round(ahead) + ' m'}: gem. <b>${RR.pct((e1 - pos.ele) / ahead * 100)}</b> · max ${RR.pct(s.mx)}`;
   } else $('dNext').innerHTML = '<b>Laatste meters!</b>';
   $('pausedTag').hidden = !ride.paused;
   // kaart en profiel
@@ -140,15 +172,16 @@ function render(now) {
 $('pauseBtn').onclick = () => {
   if (!ride || ride.finished) return;
   ride.paused = !ride.paused;
-  $('pauseBtn').textContent = ride.paused ? 'Verder' : 'Pauze';
+  lbl('pauseBtn', ride.paused ? 'Verder' : 'Pauze');
+  $('pauseBtn').querySelector('use').setAttribute('href', ride.paused ? '#i-play' : '#i-pause');
   sendGrade(true);
   render(performance.now());
 };
 $('stopBtn').onclick = () => {
   const b = $('stopBtn');
   if (b.dataset.sure !== '1') {
-    b.dataset.sure = '1'; b.textContent = 'Zeker stoppen?';
-    setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; b.textContent = 'Stop'; } }, 4000);
+    b.dataset.sure = '1'; lbl('stopBtn', 'Zeker stoppen?');
+    setTimeout(() => { if (b.dataset.sure) { delete b.dataset.sure; lbl('stopBtn', 'Stop'); } }, 4000);
     return;
   }
   delete b.dataset.sure;
@@ -175,6 +208,26 @@ document.addEventListener('visibilitychange', () => {
 addEventListener('beforeunload', e => { if (ride && !ride.finished) { storeRide(); e.preventDefault(); e.returnValue = ''; } });
 
 /* ---------- einde ---------- */
+function chart(r) {
+  const svg = $('sumChart'), W = 520, H = 150, rec = r.rec;
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none');
+  svg.hidden = rec.length < 30;               // te korte rit: geen grafiek
+  if (rec.length < 2) { svg.innerHTML = ''; return; }
+  const n = Math.min(240, rec.length), pick = k => rec[Math.floor(k / (n - 1) * (rec.length - 1))];
+  let eLo = 1e9, eHi = -1e9, pHi = 100;
+  for (const x of rec) { eLo = Math.min(eLo, x.ele); eHi = Math.max(eHi, x.ele); pHi = Math.max(pHi, x.p); }
+  pHi *= 1.15;
+  const eS = Math.max(20, eHi - eLo), dMax = Math.max(1, rec[rec.length - 1].d - rec[0].d);
+  const X = x => ((x.d - rec[0].d) / dMax * W).toFixed(1);
+  let ea = `M0,${H}`, pl = '';
+  for (let k = 0; k < n; k++) {
+    const x = pick(k);
+    ea += `L${X(x)},${(H - 6 - (x.ele - eLo) / eS * (H * .55)).toFixed(1)}`;
+    pl += (k ? 'L' : 'M') + `${X(x)},${(H - 4 - x.p / pHi * (H - 14)).toFixed(1)}`;
+  }
+  ea += `L${W},${H}Z`;
+  svg.innerHTML = `<path d="${ea}" fill="rgba(255,255,255,.08)"/><path d="${pl}" fill="none" stroke="#ff7d4a" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>`;
+}
 function summary(r) {
   const avgP = r.pN ? r.pSum / r.pN : 0;
   const hrs = r.rec.filter(x => x.hr > 0).map(x => x.hr);
@@ -195,7 +248,9 @@ function finish(done) {
   wake = null;
   $('sumTitle').textContent = done ? 'Finish!' : 'Rit gestopt';
   $('sumRoute').textContent = ride.route;
-  $('sumStats').innerHTML = summary(ride).map(([v, l]) => `<div class="stat"><b>${RR.esc(v)}</b><small>${RR.esc(l)}</small></div>`).join('');
+  $('sumStats').innerHTML = summary(ride).map(([v, l]) => `<div class="chip"><b>${RR.esc(v)}</b><small>${RR.esc(l)}</small></div>`).join('');
+  chart(ride);
+  document.body.classList.remove('counting');
   $('sumdlg').showModal();
 }
 function fileName(r) {
@@ -206,7 +261,8 @@ $('sumSave').onclick = () => { if (ride) RR.saveFile(fileName(ride), RR.toTCX(ri
 $('sumClose').onclick = () => $('sumdlg').close();
 $('sumdlg').addEventListener('close', () => {
   ride = null;
-  document.body.classList.remove('riding');
+  document.body.classList.remove('riding', 'counting');
+  profHome.insertBefore(prof, profNext);
   A.rider.remove();
   A.setRider(null); A.setView(null);
   setTimeout(() => { A.map.invalidateSize(); A.refit(); }, 60);

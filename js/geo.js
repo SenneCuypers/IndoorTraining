@@ -110,6 +110,58 @@ RR.posAt = (A, pts, m) => {
   return {lat: L(pts[i - 1][0], pts[i][0]), lon: L(pts[i - 1][1], pts[i][1]), ele: L(A.e[i - 1], A.e[i]), g: L(A.g[i - 1], A.g[i]), i};
 };
 
+/* ---------- beklimmingen herkennen ----------
+ * Een klim begint waar de helling boven 2% gaat en loopt tot het hoogste punt;
+ * hij stopt als het daarna 10 m daalt of 400 m niet meer stijgt.
+ * We houden klimmen van minstens 400 m, 20 hoogtemeters en 3% gemiddeld. */
+RR.climbs = A => {
+  const out = [];
+  let i = 0;
+  while (i < A.n - 1) {
+    if (A.g[i] < 2) { i++; continue; }
+    let s = i;
+    while (s > 0 && A.e[s - 1] < A.e[s] && A.d[i] - A.d[s - 1] < 300) s--;
+    let maxE = A.e[i], maxI = i, j = i + 1;
+    while (j < A.n) {
+      if (A.e[j] > maxE) { maxE = A.e[j]; maxI = j; }
+      if (maxE - A.e[j] > 10 || A.d[j] - A.d[maxI] > 400) break;
+      j++;
+    }
+    const len = A.d[maxI] - A.d[s], gain = A.e[maxI] - A.e[s];
+    if (len >= 400 && gain >= 20 && gain / len * 100 >= 3) {
+      let mx = 0; for (let k = s; k <= maxI; k++) if (A.g[k] > mx) mx = A.g[k];
+      out.push({a: A.d[s], b: A.d[maxI], len, gain, avg: gain / len * 100, max: mx, top: maxE});
+    }
+    i = Math.max(maxI + 1, i + 1);
+  }
+  out.forEach((c, k) => { c.nr = k + 1; });
+  return out;
+};
+
+/* mini-profiel als SVG-pad (vlak + lijn) */
+RR.spark = (A, w, h, n = 80) => {
+  let lo = 1e9, hi = -1e9;
+  for (let i = 0; i < A.n; i++) { if (A.e[i] < lo) lo = A.e[i]; if (A.e[i] > hi) hi = A.e[i]; }
+  const span = Math.max(30, hi - lo), pts = [];
+  for (let k = 0; k <= n; k++) {
+    const i = RR.idxAt(A, A.len * k / n);
+    pts.push([(k / n * w).toFixed(1), (h - 2 - (A.e[i] - lo) / span * (h - 4)).toFixed(1)]);
+  }
+  const line = 'M' + pts.map(p => p.join(',')).join('L');
+  return {line, area: line + `L${w},${h}L0,${h}Z`};
+};
+
+/* vermogenszones (op basis van FTP) */
+RR.ZONES = [
+  {max: .55, c: '#8e98a3', l: 'Z1 herstel'},
+  {max: .75, c: '#3b9fe0', l: 'Z2 duur'},
+  {max: .90, c: '#2fd164', l: 'Z3 tempo'},
+  {max: 1.05, c: '#f1c21b', l: 'Z4 drempel'},
+  {max: 1.20, c: '#ff8a1f', l: 'Z5 VO2max'},
+  {max: 99, c: '#ff4d3d', l: 'Z6 anaeroob'}
+];
+RR.zone = (p, ftp) => RR.ZONES.find(z => p / Math.max(50, ftp || 250) < z.max) || RR.ZONES[5];
+
 /* ---------- export ---------- */
 RR.toGPX = r => {
   const pts = r.pts.map(p => `      <trkpt lat="${p[0]}" lon="${p[1]}"><ele>${p[2]}</ele></trkpt>`).join('\n');

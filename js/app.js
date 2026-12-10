@@ -5,20 +5,24 @@ const {esc, km, pct, BANDS, band} = RR;
 
 /* ---------- instellingen ---------- */
 const SKEY = 'rollenroutes.settings.v1';
-const LIM = {rider: [30, 200], bike: [4, 30], difficulty: [0, 100]};
-RR.settings = Object.assign({rider: 75, bike: 9, difficulty: 50, proto: 'auto'},
+const LIM = {rider: [30, 200], bike: [4, 30], difficulty: [0, 100], ftp: [80, 600]};
+RR.settings = Object.assign({rider: 75, bike: 9, ftp: 250, difficulty: 50, proto: 'auto'},
   (() => { try { return JSON.parse(localStorage.getItem(SKEY) || '{}'); } catch (e) { return {}; } })());
 RR.saveSettings = () => { try { localStorage.setItem(SKEY, JSON.stringify(RR.settings)); } catch (e) {} RR.emit('settings', RR.settings); };
 RR.setSetting = (k, v) => {
   if (LIM[k]) { v = parseFloat(v); if (!isFinite(v)) return; v = Math.max(LIM[k][0], Math.min(LIM[k][1], v)); }
   RR.settings[k] = v; RR.saveSettings();
 };
-for (const k of ['rider', 'bike', 'difficulty', 'proto']) {
+for (const k of ['rider', 'bike', 'ftp', 'difficulty', 'proto']) {
   const el = $('set-' + k);
   el.value = RR.settings[k];
-  el.addEventListener('change', () => { RR.setSetting(k, el.value); el.value = RR.settings[k]; if (k !== 'difficulty') RR.trainer.sendUser(); });
+  el.addEventListener('change', () => { RR.setSetting(k, el.value); el.value = RR.settings[k]; if (k === 'rider' || k === 'bike') RR.trainer.sendUser(); });
 }
 RR.on('settings', s => { $('set-difficulty').value = s.difficulty; });
+const setdlg = $('setdlg');
+$('setBtn').onclick = () => setdlg.showModal();
+$('setClose').onclick = () => setdlg.close();
+setdlg.addEventListener('click', ev => { if (ev.target === setdlg) setdlg.close(); });
 
 $('legend').innerHTML = BANDS.map(b => `<span><i style="background:${b.c}"></i>${b.l}</span>`).join('');
 
@@ -43,26 +47,30 @@ function toast(msg) {
 RR.toast = toast;
 
 /* ---------- kaart ---------- */
-const map = L.map('map', {zoomControl: true});
+const map = L.map('map', {zoomControl: false});
+L.control.zoom({position: 'bottomright'}).addTo(map);
+/* op een breed scherm ligt de routekaart links over de kaart: daar rekening mee houden */
+const fitOpts = () => innerWidth > 800 && !document.body.classList.contains('riding') ? {paddingTopLeft: [Math.min(400, $('routeCard').offsetWidth + 50), 40], paddingBottomRight: [40, 40]} : {padding: [30, 30]};
 const tiles = {
-  'Kaart': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap, &copy; CARTO'}),
+  'Donker': L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap, &copy; CARTO'}),
+  'Licht': L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {maxZoom: 19, attribution: '&copy; OpenStreetMap, &copy; CARTO'}),
   'Satelliet': L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {maxZoom: 19, attribution: 'Esri, Maxar'}),
   'Hoogtelijnen': L.tileLayer('https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png', {maxZoom: 17, attribution: '&copy; OpenStreetMap, SRTM, &copy; OpenTopoMap'})
 };
-tiles['Kaart'].addTo(map);
+tiles['Donker'].addTo(map);
 L.control.layers(tiles, null, {position: 'topright'}).addTo(map);
 L.control.scale({imperial: false}).addTo(map);
 map.setView([50.85, 3.6], 11);
 const routeLayer = L.layerGroup().addTo(map), selLayer = L.layerGroup().addTo(map);
 const dot = (c, r) => L.circleMarker([0, 0], {radius: r, color: '#fff', weight: 3, fillColor: c, fillOpacity: 1});
-const hover = dot('#15181b', 7), mStart = dot('#2fa84f', 7), mEnd = dot('#e0301e', 7);
+const hover = dot('#0f1215', 7), mStart = dot('#2fd164', 7), mEnd = dot('#ff4d3d', 7);
 const rider = L.circleMarker([0, 0], {radius: 10, color: '#fff', weight: 4, fillColor: '#ff5a1f', fillOpacity: 1});
 
 function drawMap(fit) {
   routeLayer.clearLayers();
   if (!cur) return;
   const p = cur.pts, A = R;
-  L.polyline(p.map(q => [q[0], q[1]]), {color: '#000', weight: 9, opacity: .25}).addTo(routeLayer);
+  L.polyline(p.map(q => [q[0], q[1]]), {color: '#000', weight: 10, opacity: .55}).addTo(routeLayer);
   let s = 0, bnd = band(A.g[0]);
   for (let i = 1; i <= A.n; i++) {
     const bi = i < A.n ? band(A.g[i]) : -1;
@@ -74,21 +82,22 @@ function drawMap(fit) {
   const loop = RR.hav(p[0], p[p.length - 1]) < 50;
   mEnd.setLatLng(p[p.length - 1]).addTo(routeLayer).bindTooltip(loop ? 'Start en finish' : 'Finish');
   if (!loop) mStart.setLatLng(p[0]).addTo(routeLayer).bindTooltip('Start');
-  if (fit) map.fitBounds(L.latLngBounds(p.map(q => [q[0], q[1]])), {padding: [30, 30]});
+  if (fit) map.fitBounds(L.latLngBounds(p.map(q => [q[0], q[1]])), fitOpts());
 }
 function drawSelMap() {
   selLayer.clearLayers();
   if (!sel || !cur) return;
   const i0 = RR.idxAt(R, sel[0]), i1 = RR.idxAt(R, sel[1]);
   const ll = cur.pts.slice(i0, i1 + 1).map(q => [q[0], q[1]]);
-  L.polyline(ll, {color: '#fff', weight: 12, opacity: .9}).addTo(selLayer);
-  L.polyline(ll, {color: '#15181b', weight: 4, dashArray: '10 6'}).addTo(selLayer);
+  L.polyline(ll, {color: '#000', weight: 13, opacity: .7}).addTo(selLayer);
+  L.polyline(ll, {color: '#fff', weight: 4, dashArray: '10 7'}).addTo(selLayer);
 }
 
 /* ---------- hoogteprofiel ---------- */
 const fig = $('fig'), cv = $('cv'), tip = $('tip'), probe = $('probe');
 let hoverM = null, view = null, riderM = null;
-const PAD = {l: 46, r: 12, t: 26, b: 22};
+const PAD = {l: 46, r: 12, t: 30, b: 22};
+let climbs = [];
 const col = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
 
 function scales() {
@@ -111,7 +120,8 @@ function drawProfile() {
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
   if (!cur || W < 60) return;
   const S = scales(), ink = col('--ink'), mute = col('--mute'), line = col('--line'), panel = col('--panel');
-  c.font = '12px Inter, system-ui, sans-serif'; c.fillStyle = mute; c.strokeStyle = line; c.lineWidth = 1;
+  c.font = '12px Inter, system-ui, sans-serif';
+  const NUM = '600 13px "Barlow Semi Condensed", system-ui, sans-serif'; c.fillStyle = mute; c.strokeStyle = line; c.lineWidth = 1;
   const stepH = [10, 20, 50, 100, 200, 250, 500].find(v => (S.hi - S.lo) / v <= 4) || 1000;
   c.textAlign = 'right'; c.textBaseline = 'middle';
   for (let h = Math.ceil(S.lo / stepH) * stepH; h <= S.hi; h += stepH) {
@@ -136,12 +146,29 @@ function drawProfile() {
     px === PAD.l ? c.moveTo(px, y) : c.lineTo(px, y);
   }
   c.stroke();
+  // beklimmingen: haakje + label boven het profiel
+  function drawClimbs() {
+  c.textBaseline = 'middle';
+  for (const k of climbs) {
+    if (k.b < S.a || k.a > S.b) continue;
+    const x0 = Math.max(PAD.l, S.x(k.a)), x1 = Math.min(W - PAD.r, S.x(k.b)), yt = S.y(k.top) - 8;
+    c.strokeStyle = 'rgba(255,255,255,.35)'; c.lineWidth = 1;
+    c.beginPath(); c.moveTo(x0, yt + 4); c.lineTo(x0, yt); c.lineTo(x1, yt); c.lineTo(x1, yt + 4); c.stroke();
+    const lbl = (x1 - x0 > 70 ? 'K' + k.nr + ' · ' : '') + pct(k.avg);
+    c.font = NUM; const tw = c.measureText(lbl).width + 12, cx = Math.max(PAD.l + tw / 2, Math.min(W - PAD.r - tw / 2, (x0 + x1) / 2));
+    const ty = Math.max(10, yt - 11);
+    c.fillStyle = BANDS[band(k.avg)].c; c.beginPath();
+    if (c.roundRect) c.roundRect(cx - tw / 2, ty - 9, tw, 18, 6); else c.rect(cx - tw / 2, ty - 9, tw, 18);
+    c.fill(); c.fillStyle = '#fff'; c.textAlign = 'center'; c.fillText(lbl, cx, ty + 1);
+  }
+  }
   const shade = (x0, x1) => { c.globalAlpha = .6; c.fillStyle = panel; c.fillRect(x0, PAD.t - 6, x1 - x0, base - PAD.t + 6); c.globalAlpha = 1; };
   if (sel && riderM == null) {
     const x0 = S.x(sel[0]), x1 = S.x(sel[1]);
     shade(PAD.l, x0); shade(x1, W - PAD.r);
-    c.fillStyle = '#ff5a1f'; c.fillRect(x0 - 1, PAD.t - 8, 2, base - PAD.t + 8); c.fillRect(x1 - 1, PAD.t - 8, 2, base - PAD.t + 8);
+    c.fillStyle = '#fff'; c.fillRect(x0 - 1, PAD.t - 8, 2, base - PAD.t + 8); c.fillRect(x1 - 1, PAD.t - 8, 2, base - PAD.t + 8);
   }
+  drawClimbs();
   if (riderM != null) {
     const x = Math.max(PAD.l, Math.min(W - PAD.r, S.x(riderM)));
     shade(PAD.l, x);
@@ -153,7 +180,7 @@ function drawProfile() {
   if (hoverM != null && riderM == null) {
     const x = S.x(hoverM), i = RR.idxAt(R, hoverM);
     c.strokeStyle = ink; c.lineWidth = 1; c.beginPath(); c.moveTo(x + .5, PAD.t - 6); c.lineTo(x + .5, base); c.stroke();
-    c.fillStyle = '#fff'; c.beginPath(); c.arc(x, S.y(R.e[i]), 4, 0, 7); c.fill(); c.stroke();
+    c.fillStyle = '#0f1215'; c.lineWidth = 2; c.beginPath(); c.arc(x, S.y(R.e[i]), 5, 0, 7); c.fill(); c.stroke();
   }
 }
 const profRO = new ResizeObserver(() => drawProfile()); profRO.observe(fig);
@@ -191,25 +218,46 @@ function showSel() {
   $('keep').disabled = $('cut').disabled = !has;
   if (has) {
     const s = RR.segStats(R, RR.idxAt(R, sel[0]), RR.idxAt(R, sel[1]));
-    $('selinfo').innerHTML = `Selectie <b>${km(sel[0])} – ${km(sel[1])}</b> · ${km(s.len)} · <b>+${Math.round(s.up)} m</b> · gem. ${pct(s.avg)} · max ${pct(s.mx)}`;
-  } else $('selinfo').textContent = cur ? 'Sleep in het profiel om een stuk te selecteren.' : '';
+    $('selinfo').innerHTML = `<b>${km(sel[0])} – ${km(sel[1])}</b> · ${km(s.len)} · <b>+${Math.round(s.up)} m</b> · gem. ${pct(s.avg)} · max ${pct(s.mx)}`;
+  } else $('selinfo').textContent = cur ? 'Sleep in het profiel om een stuk te kiezen, of tik op een beklimming.' : '';
   drawSelMap(); drawProfile();
 }
 function renderStats() {
-  if (!cur) { $('stats').innerHTML = '<p class="note">Geen route gekozen.</p>'; return; }
+  if (!cur) { $('stats').innerHTML = ''; $('climbs').innerHTML = ''; return; }
   const s = RR.segStats(R, 0, R.n - 1);
-  const items = [[km(s.len), 'afstand'], ['+' + Math.round(s.up) + ' m', 'hoogtemeters'], [pct(s.mx), 'steilste stuk'], [Math.round(s.top) + ' m', 'hoogste punt']];
-  $('stats').innerHTML = items.map(([v, l]) => `<div class="stat"><b>${esc(v)}</b><small>${esc(l)}</small></div>`).join('');
+  const items = [[km(s.len), 'afstand'], [Math.round(s.up) + ' m', 'stijging'], [pct(s.mx), 'steilste'], [Math.round(s.top) + ' m', 'hoogste']];
+  $('stats').innerHTML = items.map(([v, l]) => `<div class="chip"><b>${esc(v)}</b><small>${esc(l)}</small></div>`).join('');
+  $('climbsH').textContent = climbs.length ? `Beklimmingen (${climbs.length})` : 'Beklimmingen';
+  $('climbs').innerHTML = climbs.map((k, i) => `<li data-c="${i}"><span class="cn" style="background:${BANDS[band(k.avg)].c}">${k.nr}</span>` +
+    `<span class="cm">km ${RR.n1(k.a / 1000)} · <b>${km(k.len)}</b> · +${Math.round(k.gain)} m</span><span class="cg">${pct(k.avg)}</span></li>`).join('')
+    || '<li class="none">Geen beklimmingen van betekenis: een vlakke route.</li>';
 }
 function renderList() {
-  $('list').innerHTML = routes.map(r => `<li data-id="${esc(r.id)}" class="${cur && r.id === cur.id ? 'on' : ''}"><span>${esc(r.name)}</span><small>${km(r.len || 0)}</small><button data-del="${esc(r.id)}" aria-label="Verwijder ${esc(r.name)}" title="Verwijderen">✕</button></li>`).join('')
-    || '<li class="note">Nog geen routes. Open een GPX-bestand.</li>';
+  $('list').innerHTML = routes.map(r => {
+    const A = info(r), sp = A.spark;
+    return `<li data-id="${esc(r.id)}" class="card${cur && r.id === cur.id ? ' on' : ''}"><span class="nm">${esc(r.name)}</span>` +
+      `<button class="del" data-del="${esc(r.id)}" aria-label="Verwijder ${esc(r.name)}" title="Verwijderen">✕</button>` +
+      `<svg class="spark" viewBox="0 0 200 30" preserveAspectRatio="none"><path d="${sp.area}" fill="rgba(255,90,31,.18)"/><path d="${sp.line}" fill="none" stroke="#ff7d4a" stroke-width="1.6" vector-effect="non-scaling-stroke"/></svg>` +
+      `<span class="meta"><span><b>${km(A.len)}</b></span><span><b>${Math.round(A.up)}</b> hm</span>${A.nc ? `<span><b>${A.nc}</b> ${A.nc === 1 ? 'klim' : 'klimmen'}</span>` : ''}</span></li>`;
+  }).join('') || '<li class="empty">Nog geen routes. Tik op "+ GPX" om er een te openen.</li>';
   renderShared();
+}
+/* samenvatting per route (onthouden zolang de punten niet veranderen) */
+const infoCache = new WeakMap();
+function info(r) {
+  let o = infoCache.get(r.pts);
+  if (!o) {
+    const A = RR.analyse(r.pts);
+    o = {len: A.len, up: RR.segStats(A, 0, A.n - 1).up, nc: RR.climbs(A).length, spark: RR.spark(A, 200, 30)};
+    infoCache.set(r.pts, o);
+  }
+  return o;
 }
 function select(id, fit = true) {
   cur = routes.find(r => r.id === id) || null;
   R = cur ? RR.analyse(cur.pts) : null;
   if (cur) cur.len = R.len;
+  climbs = R ? RR.climbs(R) : [];
   sel = null; undo = []; view = null; $('undo').disabled = true;
   $('name').value = cur ? cur.name : '';
   $('name').disabled = $('dl').disabled = !cur;
@@ -220,16 +268,23 @@ function select(id, fit = true) {
 function edit(newPts) {
   if (newPts.length < 2) return;
   undo.push(cur.pts); $('undo').disabled = false;
-  cur.pts = newPts; R = RR.analyse(cur.pts); cur.len = R.len; sel = null;
+  cur.pts = newPts; R = RR.analyse(cur.pts); cur.len = R.len; sel = null; climbs = RR.climbs(R);
   save(); renderList(); renderStats(); drawMap(true); showSel();
 }
 $('keep').onclick = () => { const i0 = RR.idxAt(R, sel[0]), i1 = RR.idxAt(R, sel[1]); edit(cur.pts.slice(i0, i1 + 1)); };
 $('cut').onclick = () => { const i0 = RR.idxAt(R, sel[0]), i1 = RR.idxAt(R, sel[1]); edit(cur.pts.slice(0, i0).concat(cur.pts.slice(i1 + 1))); };
 $('undo').onclick = () => {
   if (!undo.length) return;
-  cur.pts = undo.pop(); R = RR.analyse(cur.pts); cur.len = R.len; sel = null;
+  cur.pts = undo.pop(); R = RR.analyse(cur.pts); cur.len = R.len; sel = null; climbs = RR.climbs(R);
   $('undo').disabled = !undo.length; save(); renderList(); renderStats(); drawMap(true); showSel();
 };
+$('climbs').addEventListener('click', ev => {
+  const li = ev.target.closest('li[data-c]'); if (!li || riding()) return;
+  const k = climbs[+li.dataset.c]; if (!k) return;
+  sel = [k.a, k.b]; showSel();
+  const i0 = RR.idxAt(R, k.a), i1 = RR.idxAt(R, k.b);
+  map.fitBounds(L.latLngBounds(cur.pts.slice(i0, i1 + 1).map(q => [q[0], q[1]])), Object.assign(fitOpts(), {maxZoom: 15}));
+});
 $('name').addEventListener('input', () => { if (!cur) return; cur.name = $('name').value.trim() || 'Naamloze route'; save(); renderList(); });
 $('list').addEventListener('click', ev => {
   const del = ev.target.closest('[data-del]');
@@ -353,7 +408,7 @@ function renderShared() {
     const have = routes.find(r => r.src === s.key);
     const newer = have && s.time && have.srcTime && s.time > have.srcTime;
     const lbl = newer ? 'nieuwe versie' : have ? 'in mijn lijst' : 'overnemen';
-    return `<li data-sh="${i}" class="${have && !newer ? 'have' : ''}${newer ? ' newer' : ''}"><span>${esc(s.name)}</span><small>${s.tag ? esc(s.tag) + ' · ' : ''}${lbl}</small></li>`;
+    return `<li data-sh="${i}" class="card${have && !newer ? ' have' : ''}${newer ? ' newer' : ''}"><span class="nm">${esc(s.name)}</span><small class="tag">${s.tag ? esc(s.tag) + ' · ' : ''}${lbl}</small></li>`;
   }).join('');
 }
 $('shared').addEventListener('click', async ev => {
@@ -405,7 +460,7 @@ function renderTrainer() {
   const st = RR.trainer.st, ok = st.status === 'ready';
   const label = {idle: 'Trainer verbinden', connecting: 'Verbinden…', ready: st.name, lost: 'Verbinding kwijt…'}[st.status] || 'Trainer';
   $('tlabel').textContent = label;
-  $('tbtn').dataset.s = st.status;
+  $('tbtn').dataset.s = st.status; $('tdot').dataset.s = st.status;
   $('tstate').textContent = ok ? `Verbonden met ${st.name} (${PROTO[st.proto] || st.proto}).`
     : st.status === 'connecting' ? 'Bezig met verbinden…'
     : st.status === 'lost' ? `Verbinding met ${st.name} verloren, opnieuw proberen…`
@@ -423,12 +478,12 @@ RR.on('data', () => { const n = performance.now(); if (n - liveT > 500 && tdlg.o
 /* ---------- gedeeld met ride.js ---------- */
 RR.app = {
   map, rider,
-  get cur() { return cur; }, get R() { return R; },
+  get cur() { return cur; }, get R() { return R; }, get climbs() { return climbs; },
   drawProfile,
   setView: v => { view = v; drawProfile(); },
   setRider: m => { riderM = m; if (m == null) { rider.remove(); } drawProfile(); },
   clearSel: () => { sel = null; hoverM = null; tip.hidden = true; hover.remove(); showSel(); },
-  refit: () => { if (cur) map.fitBounds(L.latLngBounds(cur.pts.map(q => [q[0], q[1]])), {padding: [30, 30]}); }
+  refit: () => { if (cur) map.fitBounds(L.latLngBounds(cur.pts.map(q => [q[0], q[1]])), fitOpts()); }
 };
 
 /* ---------- start ---------- */
