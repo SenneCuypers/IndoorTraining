@@ -137,12 +137,21 @@ function btErr(e, what) {
     (what === 'Verbinden met de trainer' ? ' Lukt het nog niet, kies dan bij Protocol eens Tacx FE-C of FTMS.' : '');
 }
 RR.btErr = btErr;
-const connectTrainer = async opts => {
+/* Bluefy toont zijn keuzelijst bovenop de pagina. Een open (modaal) venster blokkeert die meteen,
+ * dus sluiten we de instellingen eerst en openen ze daarna opnieuw. Dit moet synchroon gebeuren,
+ * in dezelfde tik, anders weigert de browser de keuzelijst. */
+const withPicker = async (fn, onErr) => {
   $('tErr').textContent = '';
-  try { await RR.trainer.connect(opts); }
-  catch (e) { if (!cancelled(e)) { $('tErr').textContent = btErr(e, 'Verbinden met de trainer'); $('tLogBox').open = true; } }
+  const reopen = setdlg.open;
+  if (reopen) setdlg.close();
+  let err = null;
+  try { await fn(); } catch (e) { err = e; }
+  if (reopen) RR.openSettings('dev');
+  if (err && !cancelled(err)) onErr(err);
   renderDevices();
 };
+const connectTrainer = opts => withPicker(() => RR.trainer.connect(opts),
+  e => { $('tErr').textContent = btErr(e, 'Verbinden met de trainer'); $('tLogBox').open = true; });
 $('tConnect').onclick = () => connectTrainer();
 $('tAll').onclick = () => connectTrainer({all: true});
 $('tLogCopy').onclick = async () => {
@@ -156,8 +165,7 @@ $('tDisc').onclick = () => RR.trainer.disconnect();
 $('hConnect').onclick = async () => {
   $('tErr').textContent = '';
   if (RR.trainer.st.hrDev) { RR.trainer.disconnectHR(); return; }
-  try { await RR.trainer.connectHR(); }
-  catch (e) { if (!cancelled(e)) $('tErr').textContent = btErr(e, 'Verbinden met de hartslagband'); }
+  return withPicker(() => RR.trainer.connectHR(), e => { $('tErr').textContent = btErr(e, 'Verbinden met de hartslagband'); });
 };
 function renderDevices() {
   const st = RR.trainer.st, T = RR.trainer, ok = st.status === 'ready';

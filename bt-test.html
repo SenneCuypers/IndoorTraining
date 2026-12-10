@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bluetooth-test</title>
+<style>
+  body{font:16px/1.5 -apple-system,system-ui,sans-serif;background:#101513;color:#f0f0e7;margin:0;padding:24px;max-width:640px}
+  h1{font-size:22px;margin:0 0 6px}
+  p{color:#91a398;margin:0 0 16px}
+  button{display:block;width:100%;font:600 17px/1 inherit;padding:16px;margin:0 0 12px;border-radius:12px;border:1px solid #303d35;background:#222d26;color:#f0f0e7}
+  button.main{background:#c5e4b4;color:#101513;border:0}
+  pre{background:#19221d;border:1px solid #303d35;border-radius:12px;padding:12px;white-space:pre-wrap;word-break:break-word;font:13px/1.5 ui-monospace,Menlo,monospace;min-height:80px}
+  dialog{background:#19221d;color:#f0f0e7;border:1px solid #303d35;border-radius:16px;padding:20px;width:min(420px,90vw)}
+  dialog::backdrop{background:rgba(0,0,0,.6)}
+  a{color:#c5e4b4}
+</style>
+</head>
+<body>
+<h1>Bluetooth-test</h1>
+<p>Een kale test, los van de app. Probeer de knoppen één voor één en stuur een schermafbeelding van het resultaat onderaan.</p>
+<button id="b1" class="main">1. Alle toestellen tonen</button>
+<button id="b2">2. Alleen trainers (FTMS / Tacx)</button>
+<button id="b3">3. Zelfde als 1, maar vanuit een venster</button>
+<pre id="out"></pre>
+<p><a href="./">Terug naar de app</a></p>
+<dialog id="dlg">
+  <p>Dit is een venster, zoals de instellingen in de app.</p>
+  <button id="b4" class="main">Alle toestellen tonen</button>
+  <button id="b5">Sluiten</button>
+</dialog>
+<script>
+const out = document.getElementById('out'), t0 = performance.now();
+const log = m => { out.textContent += ((performance.now() - t0) / 1000).toFixed(1).padStart(6) + ' s  ' + m + '\n'; };
+log((navigator.userAgent.match(/Bluefy[^ ]*/) || [navigator.userAgent.slice(0, 60)])[0]);
+log('Bluetooth beschikbaar: ' + !!navigator.bluetooth);
+const FEC = '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e';
+function go(label, opts) {
+  log(label + ': keuzelijst openen…');
+  let p;
+  try { p = navigator.bluetooth.requestDevice(opts); }
+  catch (e) { log(label + ': meteen fout – ' + e.name + ' ' + e.message); return; }
+  p.then(async d => {
+    log(label + ': gekozen "' + (d.name || '(geen naam)') + '"');
+    try {
+      const g = await d.gatt.connect();
+      log(label + ': verbonden');
+      try { const s = await g.getPrimaryServices(); log('diensten: ' + s.map(x => x.uuid.slice(4, 8)).join(', ')); } catch (e) { log('diensten: ' + e.message); }
+      g.disconnect(); log('weer losgekoppeld');
+    } catch (e) { log(label + ': verbinden mislukt – ' + e.name + ' ' + e.message); }
+  }, e => log(label + ': fout – ' + e.name + ' "' + e.message + '"'));
+}
+const all = {acceptAllDevices: true, optionalServices: [0x1826, FEC, 0x180f]};
+document.getElementById('b1').onclick = () => go('Test 1', all);
+document.getElementById('b2').onclick = () => go('Test 2', {filters: [{services: [0x1826]}, {services: [FEC]}, {namePrefix: 'Tacx'}], optionalServices: [0x1826, FEC, 0x180f]});
+document.getElementById('b3').onclick = () => document.getElementById('dlg').showModal();
+document.getElementById('b4').onclick = () => go('Test 3 (venster)', all);
+document.getElementById('b5').onclick = () => document.getElementById('dlg').close();
+</script>
+</body>
+</html>
