@@ -19,16 +19,14 @@
 <body>
 <h1>Bluetooth-test</h1>
 <p>Een kale test, los van de app. Probeer de knoppen één voor één en stuur een schermafbeelding van het resultaat onderaan.</p>
-<button id="b1" class="main">1. Alle toestellen tonen</button>
-<button id="b2">2. Alleen trainers (FTMS / Tacx)</button>
-<button id="b3">3. Zelfde als 1, maar vanuit een venster</button>
+<button id="b1" class="main">1. Alle toestellen (zonder extra's)</button>
+<button id="b2">2. Alle toestellen + diensten als tekst</button>
+<button id="b3">3. Alle toestellen + diensten als getal</button>
+<button id="b4">4. Alleen toestellen met "Tacx" in de naam</button>
+<button id="b5">5. Trainers (FTMS / Tacx FE-C)</button>
 <pre id="out"></pre>
 <p><a href="./">Terug naar de app</a></p>
-<dialog id="dlg">
-  <p>Dit is een venster, zoals de instellingen in de app.</p>
-  <button id="b4" class="main">Alle toestellen tonen</button>
-  <button id="b5">Sluiten</button>
-</dialog>
+
 <script>
 const out = document.getElementById('out'), t0 = performance.now();
 const log = m => { out.textContent += ((performance.now() - t0) / 1000).toFixed(1).padStart(6) + ' s  ' + m + '\n'; };
@@ -48,14 +46,19 @@ function go(label, opts) {
       try { const s = await g.getPrimaryServices(); log('diensten: ' + s.map(x => x.uuid.slice(4, 8)).join(', ')); } catch (e) { log('diensten: ' + e.message); }
       g.disconnect(); log('weer losgekoppeld');
     } catch (e) { log(label + ': verbinden mislukt – ' + e.name + ' ' + e.message); }
-  }, e => log(label + ': fout – ' + (e && e.message ? e.name + ' "' + e.message + '"' : typeof e + ' ' + String(e) + (String(e) === '2' ? '  → Bluefy heeft geen Bluetooth-toestemming' : ''))));
+  }, e => log(label + ': fout – ' + (e && e.message ? e.name + ' "' + e.message + '"' : typeof e + ' ' + String(e))));
 }
-const all = {acceptAllDevices: true, optionalServices: [0x1826, FEC, 0x180f]};
-document.getElementById('b1').onclick = () => go('Test 1', all);
-document.getElementById('b2').onclick = () => go('Test 2', {filters: [{services: [0x1826]}, {services: [FEC]}, {namePrefix: 'Tacx'}], optionalServices: [0x1826, FEC, 0x180f]});
-document.getElementById('b3').onclick = () => document.getElementById('dlg').showModal();
-document.getElementById('b4').onclick = () => go('Test 3 (venster)', all);
-document.getElementById('b5').onclick = () => document.getElementById('dlg').close();
+const U = n => '0000' + n.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb';
+const TXT = [U(0x1826), FEC, U(0x180f)], NUM = [0x1826, FEC, 0x180f];
+const $ = id => document.getElementById(id);
+$('b1').onclick = () => go('Test 1', {acceptAllDevices: true});
+$('b2').onclick = () => go('Test 2', {acceptAllDevices: true, optionalServices: TXT});
+$('b3').onclick = () => go('Test 3', {acceptAllDevices: true, optionalServices: NUM});
+$('b4').onclick = () => go('Test 4', {filters: [{namePrefix: 'Tacx'}]});
+$('b5').onclick = () => go('Test 5', {filters: [{services: [U(0x1826)]}, {services: [FEC]}], optionalServices: TXT});
+if (navigator.bluetooth && navigator.bluetooth.getAvailability)
+  navigator.bluetooth.getAvailability().then(a => log('Bluetooth-adapter klaar: ' + a), e => log('getAvailability: ' + String(e)));
+else log('getAvailability: niet ondersteund');
 </script>
 </body>
 </html>

@@ -10,11 +10,13 @@
 (() => {
 const RR = window.RR;
 
-const FTMS = 0x1826, FTMS_DATA = 0x2ad2, FTMS_CP = 0x2ad9, FTMS_STATUS = 0x2ada;
+/* Alle UUID's voluit als tekst: Bluefy (iPhone/iPad) loopt vast op korte getalcodes zoals 0x1826 */
+const U = n => '0000' + n.toString(16).padStart(4, '0') + '-0000-1000-8000-00805f9b34fb';
+const FTMS = U(0x1826), FTMS_DATA = U(0x2ad2), FTMS_CP = U(0x2ad9), FTMS_STATUS = U(0x2ada);
 const FEC = '6e40fec1-b5a3-f393-e0a9-e50e24dcca9e';
 const FEC_RX = '6e40fec2-b5a3-f393-e0a9-e50e24dcca9e'; // trainer -> app
 const FEC_TX = '6e40fec3-b5a3-f393-e0a9-e50e24dcca9e'; // app -> trainer
-const HRS = 0x180d, HRM = 0x2a37, FTMS_FEAT = 0x2acc, BAT = 0x180f, BAT_LVL = 0x2a19;
+const HRS = U(0x180d), HRM = U(0x2a37), FTMS_FEAT = U(0x2acc), BAT = U(0x180f), BAT_LVL = U(0x2a19);
 
 const RHO = 1.225;
 const CRR = () => +(RR.settings && RR.settings.crr) || 0.004, CDA = () => +(RR.settings && RR.settings.cda) || 0.32;
@@ -185,7 +187,7 @@ async function setup() {
   const gatt = await gattConnect();
   try {
     const sv = await gatt.getPrimaryServices();
-    log('Diensten: ' + sv.map(x => { const u = x.uuid; return u === '00001826-0000-1000-8000-00805f9b34fb' ? 'FTMS' : u === FEC ? 'Tacx FE-C' : u === '0000180f-0000-1000-8000-00805f9b34fb' ? 'batterij' : u === '0000180d-0000-1000-8000-00805f9b34fb' ? 'hartslag' : u.slice(0, 8); }).join(', '));
+    log('Diensten: ' + sv.map(x => { const u = x.uuid; return u === FTMS ? 'FTMS' : u === FEC ? 'Tacx FE-C' : u === BAT ? 'batterij' : u === HRS ? 'hartslag' : u.slice(0, 8); }).join(', '));
   } catch (e) { log('Lijst met diensten niet beschikbaar (' + errTxt(e) + ')'); }
   const pref = RR.settings.proto || 'auto';
   log('Protocol: ' + pref);
