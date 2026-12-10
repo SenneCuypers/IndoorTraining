@@ -32,6 +32,14 @@ const st = {
 };
 let device = null, cp = null, fecTx = null, userClosed = false, retries = 0, simTimer = null, simPower = 150;
 
+/* Bluefy geeft enkel het getal 2 terug, zowel als je de lijst zelf sluit als wanneer hij ze weigert.
+ * Bleef de lijst even open, dan heb jij ze gesloten: behandel dat als "geannuleerd". */
+function pickerErr(e, t0) {
+  if (String(e) === '2' && performance.now() - t0 > 1500) {
+    const x = new Error('Keuzelijst gesloten'); x.name = 'NotFoundError'; return x;
+  }
+  return e;
+}
 /* verbindingslog: elke stap met tijd, zodat je ziet waar het misloopt */
 const LOG = [];
 let logT0 = 0;
@@ -227,9 +235,10 @@ async function connect(opts = {}) {
     optionalServices: [FTMS, FEC, HRS, BAT]
   });
   log('Keuzelijst geopend');
+  const tReq = performance.now();
   let dev;
   try { dev = await req; }
-  catch (e) { log('Keuzelijst: ' + errTxt(e)); throw e; }
+  catch (e) { log('Keuzelijst: ' + errTxt(e)); throw pickerErr(e, tReq); }
   log('Gekozen: ' + (dev.name || '(geen naam)'));
   await disconnect();
   userClosed = false;
@@ -305,7 +314,10 @@ function stopSim() { if (simTimer) clearInterval(simTimer); simTimer = null; }
 /* ---------- hartslagband ---------- */
 async function connectHR() {
   if (!navigator.bluetooth) throw new Error('Geen Bluetooth in deze browser.');
-  const dev = await navigator.bluetooth.requestDevice({filters: [{services: [HRS]}], optionalServices: [BAT]});
+  const tReq = performance.now();
+  let dev;
+  try { dev = await navigator.bluetooth.requestDevice({filters: [{services: [HRS]}], optionalServices: [BAT]}); }
+  catch (e) { throw pickerErr(e, tReq); }
   st.hrDev = dev; st.hrName = dev.name || 'Hartslagband';
   const go = async () => {
     const s = await (await dev.gatt.connect()).getPrimaryService(HRS);

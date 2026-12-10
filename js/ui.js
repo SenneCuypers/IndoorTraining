@@ -132,7 +132,7 @@ const cancelled = e => !e || e.name === 'NotFoundError' || e.name === 'AbortErro
 function btErr(e, what) {
   const m = String((e && e.message) || e || '').trim();
   if (/\.$/.test(m) && m.length > 25) return m;
-  if (m === '2') return 'Bluefy weigerde de keuzelijst meteen (code 2). Controleer of Bluetooth aan staat en of Bluefy het mag gebruiken (Instellingen › Privacy en beveiliging › Bluetooth). Sluit Bluefy volledig en probeer opnieuw. Lukt het nog niet, open dan de testpagina bt-test.html en stuur een schermafbeelding.';
+  if (m === '2') return 'Bluefy weigerde de Bluetooth-keuzelijst (code 2). Sluit Bluefy volledig, controleer of Bluetooth aan staat en probeer opnieuw.';
   const code = m ? ` (${m})` : '';
   return `${what} lukte niet${code}. Trap even zodat het toestel wakker wordt, sluit andere apps die ermee verbonden zijn (Tacx, Wahoo, Zwift, Garmin) en probeer opnieuw.` +
     (what === 'Verbinden met de trainer' ? ' Lukt het nog niet, kies dan bij Protocol eens Tacx FE-C of FTMS.' : '');
