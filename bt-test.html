@@ -48,7 +48,7 @@ function go(label, opts) {
       try { const s = await g.getPrimaryServices(); log('diensten: ' + s.map(x => x.uuid.slice(4, 8)).join(', ')); } catch (e) { log('diensten: ' + e.message); }
       g.disconnect(); log('weer losgekoppeld');
     } catch (e) { log(label + ': verbinden mislukt – ' + e.name + ' ' + e.message); }
-  }, e => log(label + ': fout – ' + e.name + ' "' + e.message + '"'));
+  }, e => log(label + ': fout – ' + (e && e.message ? e.name + ' "' + e.message + '"' : typeof e + ' ' + String(e) + (String(e) === '2' ? '  → Bluefy heeft geen Bluetooth-toestemming' : ''))));
 }
 const all = {acceptAllDevices: true, optionalServices: [0x1826, FEC, 0x180f]};
 document.getElementById('b1').onclick = () => go('Test 1', all);

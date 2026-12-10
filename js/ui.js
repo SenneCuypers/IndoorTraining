@@ -131,7 +131,9 @@ const PROTO = {ftms: 'FTMS', fec: 'Tacx FE-C', sim: 'simulator'};
 const cancelled = e => !e || e.name === 'NotFoundError' || e.name === 'AbortError' || /cancel|annul|chooser|no device selected/i.test(e.message || '');
 function btErr(e, what) {
   const m = String((e && e.message) || e || '').trim();
-  if (/\.$/.test(m) && m.length > 25) return m;                 // al een eigen, volledige uitleg
+  if (/\.$/.test(m) && m.length > 25) return m;
+  // Bluefy geeft bij geweigerde Bluetooth-toestemming enkel het getal 2 terug (iOS: toegang geweigerd)
+  if (m === '2') return 'Bluefy mag Bluetooth niet gebruiken. Zet het aan in de iPhone- of iPad-instellingen: Instellingen › Privacy en beveiliging › Bluetooth › Bluefy (of Instellingen › Apps › Bluefy › Bluetooth). Sluit daarna Bluefy volledig en open de app opnieuw.';                 // al een eigen, volledige uitleg
   const code = m ? ` (${m})` : '';
   return `${what} lukte niet${code}. Trap even zodat het toestel wakker wordt, sluit andere apps die ermee verbonden zijn (Tacx, Wahoo, Zwift, Garmin) en probeer opnieuw.` +
     (what === 'Verbinden met de trainer' ? ' Lukt het nog niet, kies dan bij Protocol eens Tacx FE-C of FTMS.' : '');
