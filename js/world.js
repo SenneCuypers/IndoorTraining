@@ -517,6 +517,6 @@ export function createWorld(canvas, route, opts = {}) {
     update, resize,
     setCamera(m) { camMode = m; first = true; },
     dispose() { renderer.dispose(); scene.traverse(o => { if (o.geometry) o.geometry.dispose(); }); },
-    info: () => ({triangles: renderer.info.render.triangles, calls: renderer.info.render.calls})
+    info: () => ({triangles: renderer.info.render.triangles, calls: renderer.info.render.calls, geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures})
   };
 }
