@@ -600,6 +600,7 @@ $('doneClose').onclick = () => $('donedlg').close();
 $('donedlg').addEventListener('close', () => {
   if (!ride) return;
   ride = null;
+  setTimeout(() => RR.emit('rideend'), 0);
   document.body.classList.remove('riding', 'counting');
   delete document.body.dataset.mode;
   $('live').hidden = true;

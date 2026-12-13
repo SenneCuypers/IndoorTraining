@@ -10,7 +10,7 @@ const S = () => RR.settings;
  * ===================================================================== */
 let items = [], coll = 'all', query = '', driveState = 'off', driveErr = '';
 const byKey = k => items.find(x => x.key === k);
-RR.lib = {get items() { return items; }, byKey};
+RR.lib = {get items() { return items; }, byKey, reload: async () => { await loadLocal(); renderLib(); }};
 
 async function loadLocal() {
   const all = await RR.db.all('routes');
@@ -25,10 +25,17 @@ function ensureDemo() {
   if (!others.length) { const d = RR.demo(); items.push({key: 'demo', kind: 'demo', name: d.name, pts: d.pts, coll: 'Voorbeeld'}); }
 }
 async function saveLocal(it) {
-  const o = {id: it.id, name: it.name, pts: it.pts, created: it.created || Date.now()};
+  const o = {id: it.id, name: it.name, pts: it.pts, created: it.created || Date.now(), mod: Date.now()};
   if (it.orig) o.orig = it.orig;
   if (it.src) o.src = it.src;
   try { await RR.db.put('routes', it.id, o); } catch (e) { RR.toast('Opslaan mislukt: te weinig ruimte in de browser?'); throw e; }
+  it.mod = o.mod; RR.emit('routesave', it.id);
+}
+/* eigen route wissen: ook uit de klaarlijst en (na synchroniseren) uit je Drive */
+async function delLocal(it) {
+  await RR.db.del('routes', it.id); items = items.filter(x => x !== it);
+  if (RR.ready && RR.ready.has(it.key)) RR.ready.remove(it.key);
+  RR.emit('routedel', it.id); ensureDemo();
 }
 async function addLocal(name, pts, extra) {
   const it = Object.assign({key: '', id: RR.uid(), kind: 'local', name, pts, coll: 'Mijn routes', created: Date.now()}, extra || {});
@@ -126,12 +133,35 @@ function card(it, list) {
   return `<article class="rc${list ? ' row' : ''}${it.pts ? '' : ' wait'}" data-key="${esc(it.key)}" tabindex="0">` +
     visual(it, 300, 170) +
     `<div class="rc-body"><div class="rc-top"><h3>${esc(it.name)}</h3>` +
-    `<button class="iconbtn sm fav${fav ? ' on' : ''}" data-fav="${esc(it.key)}" aria-label="${fav ? 'Uit favorieten' : 'Favoriet'}"><svg><use href="#${fav ? 'i-starf' : 'i-star'}"/></svg></button></div>` +
+    `<span class="rc-ic">${readyBtn(it)}<button class="iconbtn sm fav${fav ? ' on' : ''}" data-fav="${esc(it.key)}" aria-label="${fav ? 'Uit favorieten' : 'Favoriet'}"><svg><use href="#${fav ? 'i-starf' : 'i-star'}"/></svg></button></span></div>` +
     `<p class="rc-sub">${I ? lvlBars(I.lvl) : ''}${sub}</p>` +
     (I ? `<dl class="rc-stats">${statsHTML(it, list ? ['len', 'up', 'down', 'mx', 'range', 'est'] : ['len', 'up', 'mx', 'est'])}</dl>` : '<dl class="rc-stats"></dl>') +
     `<div class="rc-act"><button class="btn primary small" data-ride="${esc(it.key)}"${it.pts ? '' : ' disabled'}><svg><use href="#i-play"/></svg><span>Rijden</span></button>` +
     `<button class="btn ghost small" data-open="${esc(it.key)}"${it.pts ? '' : ' disabled'}>Openen</button>` +
     `<button class="iconbtn sm" data-more="${esc(it.key)}" aria-label="Meer"><svg><use href="#i-more"/></svg></button></div></div></article>`;
+}
+/* ---------- Klaar om te rijden ---------- */
+const isReady = k => !!(RR.ready && RR.ready.has(k));
+const readyBtn = it => `<button class="iconbtn sm rdy${isReady(it.key) ? ' on' : ''}" data-rdy="${esc(it.key)}" aria-label="${isReady(it.key) ? 'Uit Klaar om te rijden' : 'Klaarzetten'}" title="${isReady(it.key) ? 'Staat klaar om te rijden' : 'Klaarzetten'}"><svg><use href="#${isReady(it.key) ? 'i-rdyf' : 'i-rdy'}"/></svg></button>`;
+function toggleReady(key) {
+  const it = byKey(key); if (!it || !RR.ready) return;
+  if (isReady(key)) { RR.ready.remove(key); RR.toast(`"${it.name}" staat niet meer klaar.`); } else RR.ready.add(key, it.name);
+  renderLib();
+}
+const readyItem = it => it && RR.ready && {l: isReady(it.key) ? 'Uit "Klaar om te rijden"' : 'Klaarzetten om te rijden', icon: isReady(it.key) ? 'i-rdyf' : 'i-rdy', fn: () => toggleReady(it.key)};
+function renderReady() {
+  const keys = RR.ready ? RR.ready.list() : [];
+  const list = keys.map(byKey).filter(Boolean);
+  if (!list.length || query || coll !== 'all') { $('ready').innerHTML = ''; return; }
+  const where = RR.account && RR.account.signedIn ? 'op al je toestellen' : 'op dit toestel';
+  $('ready').innerHTML = `<div class="rdy-h"><h2>Klaar om te rijden</h2><span class="meta">${list.length} van ${RR.ready.max} · ${where}</span></div>` +
+    `<div class="rdy-row">` + list.map(it => {
+      const I = it.pts ? RR.info(it.pts, S()) : null;
+      return `<article class="rk" data-key="${esc(it.key)}" tabindex="0">${visual(it, 300, 150)}` +
+        `<div class="rk-b"><h3>${esc(it.name)}</h3><p class="meta">${I ? esc(km(I.len) + ' · +' + Math.round(I.up) + ' m · ' + RR.LEVELS[I.lvl]) : it.error ? 'Kon niet laden' : 'laden…'}</p>` +
+        `<div class="rc-act"><button class="btn primary small" data-ride="${esc(it.key)}"${it.pts ? '' : ' disabled'}><svg><use href="#i-play"/></svg><span>Rijden</span></button>` +
+        `<button class="iconbtn sm" data-rdy="${esc(it.key)}" aria-label="Uit Klaar om te rijden" title="Uit de lijst halen"><svg><use href="#i-x"/></svg></button></div></div></article>`;
+    }).join('') + `</div>`;
 }
 function filtered() {
   const f = favs(), q = query.toLowerCase();
@@ -153,6 +183,7 @@ function renderLib() {
   const chips = [['all', 'Alles', items.length]].concat(f.size ? [['fav', 'Favorieten', items.filter(x => f.has(x.key)).length]] : [], cs.map(c => [c, c, items.filter(x => x.coll === c).length]));
   if (!chips.some(c => c[0] === coll)) coll = 'all';
   $('colls').innerHTML = chips.map(([k, l, n]) => `<button role="tab" class="chip${k === coll ? ' on' : ''}" data-coll="${esc(k)}">${esc(l)}<span>${n}</span></button>`).join('');
+  renderReady();
   // uitgelicht: laatst geopend
   const rec = S().recent || {};
   const feat = items.filter(x => x.pts).sort((a, b) => (rec[b.key] || 0) - (rec[a.key] || 0))[0];
@@ -209,6 +240,7 @@ RR.on('settings', () => { if (document.body.dataset.view === 'routes') soon(); }
 
 function libClick(ev) {
   const fav = ev.target.closest('[data-fav]'); if (fav) { toggleFav(fav.dataset.fav); return; }
+  const rdy = ev.target.closest('[data-rdy]'); if (rdy) { toggleReady(rdy.dataset.rdy); return; }
   const ride = ev.target.closest('[data-ride]'); if (ride) { rideKey(ride.dataset.ride); return; }
   const more = ev.target.closest('[data-more]'); if (more) { moreMenu(more, more.dataset.more); return; }
   const card = ev.target.closest('[data-key]');
@@ -217,16 +249,20 @@ function libClick(ev) {
 }
 $('rgrid').addEventListener('click', libClick);
 $('featured').addEventListener('click', libClick);
+$('ready').addEventListener('click', libClick);
+$('ready').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-key]')) RR.go('route/' + ev.target.dataset.key); });
 $('rgrid').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('[data-key]')) RR.go('route/' + ev.target.dataset.key); });
+const where = () => RR.account && RR.account.signedIn ? ' van al je toestellen en uit je Drive' : ' van dit toestel';
 function moreMenu(btn, key) {
   const it = byKey(key); if (!it) return;
   RR.menu(btn, [
+    readyItem(it),
     it.pts && {l: 'Openen in routestudio', icon: 'i-edit', fn: () => RR.go('route/' + key)},
     it.pts && {l: 'GPX downloaden', icon: 'i-dl', fn: () => RR.saveFile(RR.safeName(it.name) + '.gpx', RR.toGPX(it), 'application/gpx+xml')},
     it.pts && {l: it.kind === 'local' ? 'Dupliceren' : 'Bewaren als eigen route', icon: 'i-copy', fn: async () => { await addLocal(it.name + (it.kind === 'local' ? ' (kopie)' : ''), it.pts.slice(), it.kind === 'drive' ? {src: it.key} : null); renderLib(); RR.toast('Bewaard in Mijn routes.'); }},
     it.kind === 'local' && {l: 'Verwijderen', icon: 'i-trash', danger: true, fn: async () => {
-      if (!await RR.confirm(`"${it.name}" verwijderen van dit toestel?`, 'Verwijderen', true)) return;
-      await RR.db.del('routes', it.id); items = items.filter(x => x !== it); ensureDemo(); renderLib();
+      if (!await RR.confirm(`"${it.name}" verwijderen${where()}?`, 'Verwijderen', true)) return;
+      await delLocal(it); renderLib();
     }}
   ]);
 }
@@ -562,12 +598,13 @@ async function saveAsNew() {
 }
 $('stSave').onclick = save;
 $('stMore').onclick = ev => RR.menu(ev.currentTarget, [
+  readyItem(W.item),
   {l: 'Opslaan als nieuwe route', icon: 'i-copy', fn: saveAsNew},
   {l: 'GPX downloaden', icon: 'i-dl', fn: () => RR.saveFile(RR.safeName(W.name) + '.gpx', RR.toGPX({name: W.name, pts: W.pts}), 'application/gpx+xml')},
   {l: 'Kaart passend maken', fn: refit},
   W.item.kind === 'local' && {l: 'Route verwijderen', icon: 'i-trash', danger: true, fn: async () => {
-    if (!await RR.confirm(`"${W.item.name}" verwijderen van dit toestel?`, 'Verwijderen', true)) return;
-    await RR.db.del('routes', W.item.id); items = items.filter(x => x !== W.item); ensureDemo(); W = null; RR.setGuard(null); renderLib(); RR.go('routes');
+    if (!await RR.confirm(`"${W.item.name}" verwijderen${where()}?`, 'Verwijderen', true)) return;
+    await delLocal(W.item); W = null; RR.setGuard(null); renderLib(); RR.go('routes');
   }}
 ]);
 $('climbs').addEventListener('click', ev => {
