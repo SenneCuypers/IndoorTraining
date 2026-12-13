@@ -2,12 +2,14 @@
  *
  * In je Drive komt een map "Velo" met:
  *   route-<id>.json   één bestand per eigen route (naam, punten, origineel)
+ *   workout-<id>.json één bestand per eigen workout
  *   velo-account.json instellingen (FTP, gewicht, zones, trainer…, favorieten, klaarlijst) + gewiste routes
  * De app ziet alleen bestanden die ze zelf maakte (drive.file): de rest van je Drive blijft privé.
  *
  * Regels:
  *  - wie het laatst gewijzigd is, wint (per route; instellingen als geheel)
- *  - een gewiste route wordt op alle toestellen gewist (lijst "deleted", 180 dagen bewaard)
+ *  - eigen workouts reizen op dezelfde manier mee (workout-<id>.json)
+ *  - een gewiste route of workout wordt op alle toestellen gewist (lijst "deleted", 180 dagen bewaard)
  *  - nooit synchroniseren tijdens een rit; wel bij het openen, na een rit en kort na een wijziging
  *
  * Klaar om te rijden: RR.settings.ready = [sleutels], nieuwste eerst, max. 10. Werkt ook zonder inloggen.
@@ -20,6 +22,15 @@ const SKEY = 'velo.sync.v1', MAXREADY = 10, KEEP_DEL = 180 * 864e5;
 const SYNCED = ['name', 'rider', 'bike', 'ftp', 'hrmax', 'difficulty', 'maxgrade', 'smooth', 'descent', 'wind', 'crr', 'cda', 'eff',
   'driveFolder', 'driveKey', 'favs', 'ready'];
 
+/* wat per stuk in Drive komt; gewiste workouts staan in "deleted" als w:<id> */
+const KINDS = [
+  {kind: 'route', store: 'routes', file: 'route-', del: '', valid: r => Array.isArray(r.pts),
+    out: (id, r, mod) => ({id, name: r.name, pts: r.pts, created: r.created, mod, orig: r.orig, src: r.src}),
+    in: (id, r, mod) => { const o = {id, name: r.name || 'Route', pts: r.pts, created: r.created || Date.now(), mod}; if (r.orig) o.orig = r.orig; if (r.src) o.src = r.src; return o; }},
+  {kind: 'workout', store: 'workouts', file: 'workout-', del: 'w:', valid: w => Array.isArray(w.steps),
+    out: (id, w, mod) => Object.assign({}, w, {id, mod}),
+    in: (id, w, mod) => { const o = Object.assign({}, w, {id, mod, builtin: false}); delete o.shared; return o; }}
+];
 const loadS = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } };
 let S = Object.assign({deleted: {}}, loadS());
 const saveS = () => { try { localStorage.setItem(SKEY, JSON.stringify(S)); } catch (e) {} };
@@ -101,24 +112,26 @@ async function sync(manual) {
     } else if (!acc || (S.settingsMod || 0) > (acc.settingsMod || 0)) pushAcc = true;
     if (acc && JSON.stringify(acc.deleted || {}) !== JSON.stringify(S.deleted)) pushAcc = true;
 
-    /* 2. routes */
-    const remote = new Map();
-    for (const f of files) { const p = f.appProperties || {}; if (p.velo === 'route' && p.rid) remote.set(p.rid, f); }
-    const local = new Map((await RR.db.all('routes')).filter(([, r]) => r && Array.isArray(r.pts)).map(([id, r]) => [id, r]));
-    const rmod = f => +((f.appProperties || {}).mod) || 0, lmod = r => r.mod || r.created || 0;
-    for (const [id, r] of local) {
-      const f = remote.get(id), del = S.deleted[id];
-      if (del && del >= lmod(r)) { await RR.db.del('routes', id); changedLocal = true; if (f) await remove(f.id); remote.delete(id); continue; }
-      const body = JSON.stringify({id, name: r.name, pts: r.pts, created: r.created, mod: lmod(r), orig: r.orig, src: r.src});
-      const meta = {name: 'route-' + id + '.json', mimeType: 'application/json', description: r.name, appProperties: {velo: 'route', rid: id, mod: String(lmod(r))}};
-      if (!f) await create(Object.assign({parents: [dir]}, meta), body);
-      else if (lmod(r) > rmod(f)) await update(f.id, {description: r.name, appProperties: meta.appProperties}, body);
-      else if (rmod(f) > lmod(r)) { await getRoute(f, id); changedLocal = true; }
-      remote.delete(id);
-    }
-    for (const [id, f] of remote) {
-      if (S.deleted[id] && S.deleted[id] >= rmod(f)) { await remove(f.id); continue; }
-      await getRoute(f, id); changedLocal = true;
+    /* 2. routes en eigen workouts: één bestand per stuk */
+    for (const K of KINDS) {
+      const remote = new Map();
+      for (const f of files) { const p = f.appProperties || {}; if (p.velo === K.kind && p.rid) remote.set(p.rid, f); }
+      const local = new Map((await RR.db.all(K.store)).filter(([, r]) => r && K.valid(r)).map(([id, r]) => [id, r]));
+      const rmod = f => +((f.appProperties || {}).mod) || 0, lmod = r => r.mod || r.created || 0, dkey = id => K.del + id;
+      for (const [id, r] of local) {
+        const f = remote.get(id), del = S.deleted[dkey(id)];
+        if (del && del >= lmod(r)) { await RR.db.del(K.store, id); changedLocal = true; if (f) await remove(f.id); remote.delete(id); continue; }
+        const body = JSON.stringify(K.out(id, r, lmod(r)));
+        const meta = {name: K.file + id + '.json', mimeType: 'application/json', description: r.name, appProperties: {velo: K.kind, rid: id, mod: String(lmod(r))}};
+        if (!f) await create(Object.assign({parents: [dir]}, meta), body);
+        else if (lmod(r) > rmod(f)) await update(f.id, {description: r.name, appProperties: meta.appProperties}, body);
+        else if (rmod(f) > lmod(r)) { await getItem(K, f, id); changedLocal = true; }
+        remote.delete(id);
+      }
+      for (const [id, f] of remote) {
+        if (S.deleted[dkey(id)] && S.deleted[dkey(id)] >= rmod(f)) { await remove(f.id); continue; }
+        await getItem(K, f, id); changedLocal = true;
+      }
     }
     /* gewiste routes ook uit klaarlijst en favorieten halen */
     const have = new Set((await RR.db.all('routes')).map(([id]) => id));
@@ -137,7 +150,7 @@ async function sync(manual) {
       else await create({name: 'velo-account.json', mimeType: 'application/json', parents: [dir]}, body);
     }
     S.last = Date.now(); S.pending = false; saveS();
-    if (changedLocal && RR.lib && RR.lib.reload) await RR.lib.reload();
+    if (changedLocal) { if (RR.lib && RR.lib.reload) await RR.lib.reload(); if (RR.wlib && RR.wlib.reload) await RR.wlib.reload(); }
     setState('ok');
     if (manual) RR.toast('Gesynchroniseerd met je Google Drive.');
   } catch (e) {
@@ -148,13 +161,10 @@ async function sync(manual) {
     if (again) { again = false; later(500); }
   }
 }
-async function getRoute(f, id) {
+async function getItem(K, f, id) {
   const r = await download(f.id);
-  if (!r || !Array.isArray(r.pts)) return;
-  const o = {id, name: r.name || 'Route', pts: r.pts, created: r.created || Date.now(), mod: +((f.appProperties || {}).mod) || r.mod || Date.now()};
-  if (r.orig) o.orig = r.orig;
-  if (r.src) o.src = r.src;
-  await RR.db.put('routes', id, o);
+  if (!r || !K.valid(r)) return;
+  await RR.db.put(K.store, id, K.in(id, r, +((f.appProperties || {}).mod) || r.mod || Date.now()));
 }
 /* ander Google-account op dit toestel: routes van de vorige gebruiker niet zomaar meenemen */
 async function switchOwner(email) {
@@ -173,6 +183,8 @@ RR.on('settings', () => {
   if (RR.account.signedIn) later();
 });
 RR.on('routesave', () => { if (RR.account.signedIn) later(); });
+RR.on('workoutsave', () => { if (RR.account.signedIn) later(); });
+RR.on('workoutdel', id => { S.deleted['w:' + id] = Date.now(); saveS(); if (RR.account.signedIn) later(); });
 RR.on('routedel', id => { S.deleted[id] = Date.now(); saveS(); if (RR.account.signedIn) later(); });
 RR.on('rideend', () => { if (RR.account.signedIn) later(1500); });
 addEventListener('online', () => { if (RR.account.signedIn) later(1000); });

@@ -11,7 +11,7 @@ let custom = [], shared = [], cat = 'all';
 const all = () => Wk.BUILTIN.concat(custom, shared);
 const byId = id => all().find(w => w.id === id);
 async function loadCustom() { custom = (await RR.db.all('workouts')).map(([, w]) => w).filter(w => w && Array.isArray(w.steps)); }
-async function saveCustom(w) { w.builtin = false; delete w.shared; await RR.db.put('workouts', w.id, w); if (!custom.includes(w)) custom.push(w); }
+async function saveCustom(w) { w.builtin = false; delete w.shared; w.mod = Date.now(); w.created = w.created || w.mod; await RR.db.put('workouts', w.id, w); custom = custom.filter(x => x.id !== w.id).concat(w); RR.emit('workoutsave', w.id); }
 
 RR.on('driveworkouts', async files => {
   const out = [];
@@ -60,8 +60,8 @@ function moreMenu(btn, w) {
     {l: 'Exporteren (.zwo)', icon: 'i-dl', fn: () => RR.saveFile(RR.safeName(w.name) + '.zwo', Wk.toZWO(w), 'application/xml')},
     {l: 'Exporteren (.json)', icon: 'i-dl', fn: () => RR.saveFile(RR.safeName(w.name) + '.json', JSON.stringify({name: w.name, cat: w.cat, desc: w.desc, steps: w.steps}, null, 1), 'application/json')},
     !w.builtin && !w.shared && {l: 'Verwijderen', icon: 'i-trash', danger: true, fn: async () => {
-      if (!await RR.confirm(`Workout "${w.name}" verwijderen?`, 'Verwijderen', true)) return;
-      await RR.db.del('workouts', w.id); custom = custom.filter(x => x !== w); renderLib();
+      if (!await RR.confirm(`Workout "${w.name}" verwijderen${RR.account && RR.account.signedIn ? ' van al je toestellen en uit je Drive' : ''}?`, 'Verwijderen', true)) return;
+      await RR.db.del('workouts', w.id); custom = custom.filter(x => x !== w); RR.emit('workoutdel', w.id); renderLib();
     }}
   ]);
 }
@@ -326,4 +326,6 @@ RR.on('view', ({v, arg}) => {
 RR.on('settings', () => { if (document.body.dataset.view === 'workouts') renderLib(); if (document.body.dataset.view === 'wstudio' && WS) render(); });
 RR.onBoot(async () => { await loadCustom(); renderLib(); });
 RR.workouts = {byId, start};
+/* na synchroniseren: eigen workouts opnieuw inlezen (de open workoutstudio laten we met rust) */
+RR.wlib = {reload: async () => { await loadCustom(); if (document.body.dataset.view === 'workouts') renderLib(); }};
 })();
