@@ -183,17 +183,14 @@ uniform float uTile[7];
 varying float vRd;
 varying vec2 vW;
 float vh(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-vec3 fieldTex(float layer, vec2 q, vec2 dx, vec2 dy, bool swap){
-  float t = uTile[int(layer)];
-  vec2 uv = swap ? q.yx : q; vec2 gx = swap ? dx.yx : dx; vec2 gy = swap ? dy.yx : dy;
-  return textureGrad(uFields, vec3(uv / t, layer), gx / t, gy / t).rgb;
+vec3 fieldTex(float layer, vec2 q){
+  return texture(uFields, vec3(q / uTile[int(layer)], layer)).rgb;
 }`)
       .replace('#include <map_fragment>', `
   {
     const float A = 0.42;
     vec2 q = mat2(cos(A), sin(A), -sin(A), cos(A)) * vW;
     q += vec2(7.0 * sin(q.y * 0.0131 + 1.3), 6.0 * sin(q.x * 0.0117 + 0.4));
-    vec2 qx = dFdx(q), qy = dFdy(q);
     float row = floor(q.y / 118.0);
     float cx = (q.x + vh(vec2(row, 7.1)) * 190.0) / 190.0, col = floor(cx);
     vec2 lc = vec2(fract(cx) * 190.0, fract(q.y / 118.0) * 118.0);
@@ -203,12 +200,12 @@ vec3 fieldTex(float layer, vec2 q, vec2 dx, vec2 dy, bool swap){
     float h = vh(vec2(col * 2.0 + sub, row));
     float layer = h < 0.34 ? 1.0 : 2.0 + min(4.0, floor((h - 0.34) / 0.66 * 5.0));
     float edge = min(min(lc.x, w - lc.x), min(lc.y, 118.0 - lc.y));
-    vec3 col3 = fieldTex(layer, q, qx, qy, split < 0.5);
+    vec3 col3 = fieldTex(layer, split < 0.5 ? q.yx : q);
     float margin = 1.0 - smoothstep(1.6, 2.6, edge);
     float verge = 1.0 - smoothstep(10.5, 13.0, vRd);
     float g = max(margin, verge);
     if (g > 0.0) {
-      vec3 grass = fieldTex(0.0, vW, dFdx(vW), dFdy(vW), false) * mix(0.86, 1.0, verge);
+      vec3 grass = fieldTex(0.0, vW) * mix(0.86, 1.0, verge);
       col3 = mix(col3, grass, g);
     }
     float tint = 0.94 + 0.06 * sin(vW.x * 0.10 + vW.y * 0.07) * cos(vW.y * 0.08 - vW.x * 0.073) + 0.08 * sin(vW.x * 0.022 + vW.y * 0.017);
