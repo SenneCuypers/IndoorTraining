@@ -5,7 +5,8 @@ const RR = window.RR, $ = RR.$, Rt = RR.routes, Wk = RR.W;
 const T = () => RR.trainer, S = () => RR.settings;
 
 let ride = null, timer = null, wake = null, follow = true, lastTick = 0, lastPan = 0, lastStore = 0, lastChart = 0, msgT = 0, view = 'map', sat = false, audio = null;
-let ccKey = '', ccSvgT = 0, ccTop = 0;
+let ccKey = '', ccSvgT = 0, ccTop = 0, viewChosen = false;
+RR.rideState = () => ride && ride.mode === 'route' ? {ride, lastTick} : null;
 const powBuf = [];
 const fig = $('fig'), profHome = $('profHome'), mapEl = $('map'), mapHome = $('mapHome');
 const lbl = (id, t) => { $(id).querySelector('span').textContent = t; };
@@ -85,7 +86,8 @@ function start(o) {
     Rt.map.dragging.disable();                // één vinger = swipen tussen kaart, profiel en cijfers
     ccKey = ''; ccTop = 0;
   }
-  setView(o.mode === 'route' ? (view === 'prof' || view === 'data' ? view : 'map') : 'chart');
+  const w3 = RR.w3d && RR.w3d.enabled();
+  setView(o.mode === 'route' ? (view === 'prof' || view === 'data' || (view === '3d' && w3) ? view : w3 && !viewChosen ? '3d' : 'map') : 'chart');
   renderAdj(); renderFreeSeg(); renderSim(); renderDev();
   follow = true; $('followBtn').hidden = true;
   $('lFull').hidden = !(document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen);
@@ -114,13 +116,14 @@ function applyMetrics() {
   $('cInt').hidden = ride.mode !== 'workout';
   $('lPanel').dataset.n = [...$('lPanel').children].filter(c => !c.hidden).length;
 }
-function setView(v) {
+function setView(v, auto) {
   if (v === 'sat') { sat = true; v = 'map'; }
   view = v;
   $('live').dataset.view = v;
   document.querySelectorAll('#lViews button').forEach(b => b.classList.toggle('on', b.dataset.v === v || (b.dataset.v === 'sat' && sat && v === 'map')));
   document.querySelectorAll('#lDots button').forEach(b => b.classList.toggle('on', b.dataset.p === v));
-  $('cCard').hidden = !(ride && ride.mode === 'route' && v === 'map');
+  $('cCard').hidden = !(ride && ride.mode === 'route' && (v === 'map' || v === '3d'));
+  if (RR.w3d) { if (ride && ride.mode === 'route' && v === '3d') RR.w3d.show(ride); else RR.w3d.hide(); }
   if (ride && ride.mode === 'route') {
     if (mapEl.parentNode !== $('stageMap')) $('stageMap').appendChild(mapEl);
     const big = v === 'prof', target = big ? $('stageProf') : $('profSlot');
@@ -134,13 +137,13 @@ function setView(v) {
   drawChart(true);
 }
 /* routes: swipen (of de bolletjes, of pijltjestoetsen) wisselt tussen kaart, profiel en cijfers */
-const PAGES = ['map', 'prof', 'data'];
+const PAGES = ['3d', 'map', 'prof', 'data'], pages = () => PAGES.filter(p => p !== '3d' || (RR.w3d && RR.w3d.enabled()));
 function page(d) {
   if (!ride || ride.mode !== 'route') return;
-  const i = clamp(PAGES.indexOf(view) + d, 0, PAGES.length - 1);
-  if (PAGES[i] !== view) { setView(PAGES[i]); render(performance.now()); }
+  const P = pages(), i = clamp(P.indexOf(view) + d, 0, P.length - 1);
+  if (P[i] !== view) { viewChosen = true; setView(P[i]); render(performance.now()); }
 }
-$('lDots').addEventListener('click', ev => { const b = ev.target.closest('[data-p]'); if (b && ride) { setView(b.dataset.p); render(performance.now()); } });
+$('lDots').addEventListener('click', ev => { const b = ev.target.closest('[data-p]'); if (b && ride) { viewChosen = true; setView(b.dataset.p); render(performance.now()); } });
 $('lSat').onclick = () => { sat = !sat; setView('map'); render(performance.now()); };
 let sw = null;
 $('live').addEventListener('pointerdown', ev => {
@@ -157,7 +160,7 @@ addEventListener('keydown', ev => {
   if (!ride || ride.mode !== 'route' || $('donedlg').open) return;
   if (ev.key === 'ArrowRight') page(1); else if (ev.key === 'ArrowLeft') page(-1);
 });
-$('lViews').addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b && ride) { setView(b.dataset.v); if (ride.mode === 'route') render(performance.now()); } });
+$('lViews').addEventListener('click', ev => { const b = ev.target.closest('[data-v]'); if (b && ride) { viewChosen = true; setView(b.dataset.v); if (ride.mode === 'route') render(performance.now()); } });
 function renderAdj() {
   if (!ride) return;
   const m = ride.mode;
@@ -373,7 +376,7 @@ function render(now) {
     if (hudH && Math.abs(hudH - ccTop) > 1) { ccTop = hudH; $('live').style.setProperty('--hudH', hudH + 'px'); $('cCard').style.top = hudH + 10 + 'px'; if (view === 'prof') setTimeout(() => Rt.drawProfile(), 0); }
     climbCard(pos, now);
     Rt.rider.setLatLng([pos.lat, pos.lon]);
-    if (follow && now - lastPan > 1000 && view !== 'data' && view !== 'prof') { lastPan = now; Rt.map.panTo([pos.lat, pos.lon], {animate: true, duration: .6}); }
+    if (follow && now - lastPan > 1000 && view !== 'data' && view !== 'prof' && view !== '3d') { lastPan = now; Rt.map.panTo([pos.lat, pos.lon], {animate: true, duration: .6}); }
     Rt.setView(view === 'prof' ? [ride.m - 200, ride.m + 2000] : null);
     Rt.setRider(ride.m);
   } else if (ride.mode === 'workout') {
@@ -537,7 +540,7 @@ $('stopBtn').onclick = () => {
 };
 Rt.map.on('dragstart', () => { if (ride && !ride.finished && ride.mode === 'route') { follow = false; $('followBtn').hidden = false; } });
 $('followBtn').onclick = () => { follow = true; $('followBtn').hidden = true; lastPan = 0; };
-RR.on('settings', () => { if (ride) { renderAdj(); applyMetrics(); } });
+RR.on('settings', () => { if (ride) { renderAdj(); applyMetrics(); if (view === '3d' && !(RR.w3d && RR.w3d.enabled())) setView('map'); } });
 
 /* ---------- scherm aan houden ---------- */
 async function lockScreen() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { wake = null; } }

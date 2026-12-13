@@ -154,7 +154,9 @@ window.__bench = async ({positions = [200, 1500, 3000], frames = 20, warm = 5} =
     const T = [];
     for (let i = 0; i < frames; i++) { const a = performance.now(); m += 0.15; step(1 / 60); sync(); T.push(performance.now() - a); }
     T.sort((a, b) => a - b);
-    out.push(Object.assign({m: Math.round(m), median: +T[frames >> 1].toFixed(2), p95: +T[Math.min(frames - 1, Math.ceil(frames * .95) - 1)].toFixed(2), max: +T[frames - 1].toFixed(2)}, world.info()));
+    let sh = null;
+    if (world.refreshShadow) { world.refreshShadow(); const a = performance.now(); step(1 / 60); sync(); const i = world.info(); sh = {ms: +(performance.now() - a).toFixed(1), calls: i.shadowCalls, tri: i.shadowTriangles}; }
+    out.push(Object.assign({m: Math.round(m), shadowFrame: sh, median: +T[frames >> 1].toFixed(2), p95: +T[Math.min(frames - 1, Math.ceil(frames * .95) - 1)].toFixed(2), max: +T[frames - 1].toFixed(2)}, world.info()));
   }
   return out;
 };

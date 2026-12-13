@@ -236,13 +236,15 @@
   <div class="ltop">
     <div class="lt-title"><p class="eyebrow" id="lMode">Route</p><h2 id="lName"></h2></div>
     <div class="lt-dev"><span class="ldot" id="lTr"></span><span id="lTrL">Trainer</span><span class="ldot" id="lHrDot"></span><span id="lHrL"></span></div>
-    <div class="seg small" id="lViews"><button data-v="map">Kaart</button><button data-v="sat">Satelliet</button><button data-v="prof">Profiel</button><button data-v="data">Cijfers</button></div>
+    <div class="seg small" id="lViews"><button data-v="3d">3D</button><button data-v="map">Kaart</button><button data-v="sat">Satelliet</button><button data-v="prof">Profiel</button><button data-v="data">Cijfers</button></div>
     <button id="lSound" class="iconbtn" aria-label="Geluid" title="Geluid"><svg><use href="#i-sound"/></svg></button>
     <button id="lFull" class="iconbtn" aria-label="Volledig scherm" title="Volledig scherm"><svg><use href="#i-full"/></svg></button>
   </div>
   <div class="lstage" id="lStage">
     <div id="stageMap"></div>
     <div id="stageProf"></div>
+    <div id="stage3d"><canvas id="w3d"></canvas><p class="w3dmsg" id="w3dMsg" hidden></p><span class="w3dfps" id="w3dFps" hidden></span>
+      <button id="w3dCam" class="btn small w3dcam" aria-label="Camerastandpunt wisselen"><svg><use href="#i-layers"/></svg><span>Achter</span></button></div>
     <canvas id="woCv"></canvas>
     <div class="lmsg" id="lMsg" hidden></div>
     <div class="ccard" id="cCard" hidden><p class="ce" id="ccE"></p><h3 id="ccH"></h3><p class="cp" id="ccP"></p><svg id="ccSvg" viewBox="0 0 240 46" preserveAspectRatio="none" aria-hidden="true"></svg></div>
@@ -262,7 +264,7 @@
     <div class="cell" data-m="dist"><span class="lbl">Afstand</span><b id="iDist">0,00</b><span class="sub" id="iDistSub">km</span></div>
   </div>
   <div class="lstrip" id="lStrip">
-    <div class="lprog"><span class="pv" id="pDone"></span><div class="pbar"><i id="pBar"></i></div><span class="pdots" id="lDots" role="tablist" aria-label="Weergave"><button data-p="map" aria-label="Kaart"></button><button data-p="prof" aria-label="Profiel"></button><button data-p="data" aria-label="Cijfers"></button></span><span class="pv" id="pLeft"></span></div>
+    <div class="lprog"><span class="pv" id="pDone"></span><div class="pbar"><i id="pBar"></i></div><span class="pdots" id="lDots" role="tablist" aria-label="Weergave"><button data-p="3d" aria-label="3D-wereld"></button><button data-p="map" aria-label="Kaart"></button><button data-p="prof" aria-label="Profiel"></button><button data-p="data" aria-label="Cijfers"></button></span><span class="pv" id="pLeft"></span></div>
     <div id="profSlot"></div>
   </div>
   <div class="lctrl">
@@ -389,6 +391,10 @@
         <div class="form">
           <label for="set-mapStyle">Kaart</label>
           <select id="set-mapStyle"><option value="dark">Donker</option><option value="topo">Topografisch</option><option value="sat">Satelliet</option></select>
+          <label for="set-world3d">3D-wereld</label>
+          <select id="set-world3d"><option value="v2">Nieuw (Velo World v2)</option><option value="v1">Oud</option><option value="uit">Uit</option></select>
+          <label for="set-worldQ">3D-kwaliteit</label>
+          <select id="set-worldQ"><option value="">Automatisch</option><option value="licht">Licht</option><option value="gebalanceerd">Gebalanceerd</option><option value="hoog">Hoog (test)</option></select>
           <label for="set-sound">Geluidssignalen</label>
           <select id="set-sound"><option value="1">Aan</option><option value="0">Uit</option></select>
         </div>
@@ -400,7 +406,7 @@
           <label class="check"><input type="checkbox" data-metric="time">Tijd</label>
           <label class="check"><input type="checkbox" data-metric="dist">Afstand</label>
         </div>
-        <p class="hint">Afstanden in kilometer, hoogtes in meter.</p>
+        <p class="hint">Afstanden in kilometer, hoogtes in meter. De 3D-wereld zie je tijdens een route bij "3D". Automatisch kiest Licht op iPhone/iPad en Gebalanceerd op een computer.</p>
       </section>
     </div>
   </div>
@@ -425,5 +431,6 @@
 <script src="js/sync.js?v=157c1c27"></script>
 <script src="js/workouts.js?v=94df6fc9"></script>
 <script src="js/ride.js?v=b6b5b5a9"></script>
+<script src="js/ride3d.js"></script>
 </body>
 </html>

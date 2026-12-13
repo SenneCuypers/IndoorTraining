@@ -38,9 +38,9 @@ const P = {
   fog: ['#cedbd3', 105, 890], exposure: 1.04,
   sun: ['#fff0d3', 2.6], hemi: ['#d7e6f3', '#8b8b6f', 1.33], sunDir: [-64, 88, -46],
   lodDist: [330, 600, 900],       // tegelmidden → detailniveau 0/1/2, daarbuiten 3
-  lodHyst: 40, viewR: 1250,       // tegels tot deze afstand (tegelmidden); mist is dicht vanaf ~890 m
-  roadR: 1150, buildMs: 4,        // weg-stukken tot deze afstand; bouwbudget per frame (ms)
-  treeR: 950, treeBehind: 80, refill: 8,
+  lodHyst: 40, viewR: 1100,       // tegels tot deze afstand (tegelmidden); mist is dicht vanaf ~890 m
+  roadR: 950, buildMs: 4,        // weg-stukken tot deze afstand; bouwbudget per frame (ms)
+  treeR: 780, treeVfar: 360, treeBehind: 80, refill: 8,
   shadowBox: 52, shadowRefresh: 13, shadowMap: 2048,
   archAhead: 1300, archBehind: 150,
   riderSide: 1.1
@@ -128,8 +128,8 @@ export function createWorld(canvas, route, opts = {}) {
     const res = yield* tileJob(G, t.ix, t.iz, lod);
     yield;
     // objecten van deze tegel (huizen/kerk/molen + afsluitingen), detail volgens niveau
-    const objs = buildTileObjects(t, res, lod);
-    if (!t.loose) t.loose = tileTrees(G, plan, t.ix, t.iz);
+    const objs = yield* buildTileObjects(t, res, lod);
+    if (!t.loose) { yield; t.loose = tileTrees(G, plan, t.ix, t.iz); }
     return {res, objs};
   }
   function scanTiles(cx, cz) {
@@ -171,7 +171,7 @@ export function createWorld(canvas, route, opts = {}) {
 
   /* ---------- gebouwen per tegel (gebatcht per materiaal) ---------- */
   const lmCache = new Map();
-  function buildTileObjects(t, res, lod) {
+  function* buildTileObjects(t, res, lod) {
     const items = plan.tileOf(t.ix, t.iz); if (!items) return [];
     const x0 = res.x0, z0 = res.z0, batches = new Map();
     const W = {
@@ -187,6 +187,7 @@ export function createWorld(canvas, route, opts = {}) {
     for (const h of items.houses) {
       if (lod <= 1) addBuilding(W, {x: h.x - x0, y: h.y, z: h.z - z0, rotation: h.rot, type: h.type, seed: h.seed, scale: h.scale});
       else farHouse(W, h, x0, z0);
+      if (lod <= 1) yield;
     }
     if (lod <= 1) for (const f of items.fences) addFence(W, f.map(p => ({x: p.x - x0, z: p.z - z0})), (x, z) => res.surf(x + x0, z + z0));
     for (const l of items.landmarks) {
@@ -198,7 +199,7 @@ export function createWorld(canvas, route, opts = {}) {
     }
     const out = [];
     for (const {b, mat, cast} of batches.values()) {
-      const m = new THREE.Mesh(b.finish('tegel ' + t.ix + ',' + t.iz), mat);
+      const m = new THREE.Mesh(b.finish('tegel ' + t.ix + ',' + t.iz), mat); m.name = 'gebouwen ' + (mat === solid ? 'effen' : mat.map ? 'textuur' : '?');
       m.position.set(x0, 0, z0); m.castShadow = cast && lod === 0; m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix();
       out.push(m);
     }
@@ -228,8 +229,8 @@ export function createWorld(canvas, route, opts = {}) {
         enqueue('r' + k, Math.max(0, d) * .8, (function* () { yield; return roadChunk(C, k); })(), ch => {
           if (roadMeshes.get(k) !== 'bouw') { ch.road?.dispose(); ch.gravel?.dispose(); return; }
           const ms = [];
-          if (ch.road) ms.push(new THREE.Mesh(ch.road, mats.road));
-          if (ch.gravel) ms.push(new THREE.Mesh(ch.gravel, mats.gravel));
+          if (ch.road) ms.push(Object.assign(new THREE.Mesh(ch.road, mats.road), {name: 'weg'}));
+          if (ch.gravel) ms.push(Object.assign(new THREE.Mesh(ch.gravel, mats.gravel), {name: 'grindberm'}));
           ms.forEach(m => { m.position.set(ch.ox, 0, ch.oz); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); root.add(m); });
           roadMeshes.set(k, ms);
         });
@@ -243,12 +244,14 @@ export function createWorld(canvas, route, opts = {}) {
 
   /* ---------- bomen: wereldwijde InstancedMeshes per soort/variant/onderdeel, opnieuw gevuld om de 8 m ---------- */
   const treeGroups = new Map();    // key → {parts:[{mesh, part}], cap, far}
-  function treeGroup(kind, variant, far) {
-    const k = (far ? 'far ' : 'near ') + kind + (far ? '' : '_' + variant);
+  const protoCache = new Map();
+  function treeGroup(kind, variant, level) {   // level 0 = dichtbij, 1 = ver, 2 = heel ver (alleen kruin)
+    const far = level > 0, k = ['near ', 'far ', 'vfar '][level] + kind + (far ? '' : '_' + variant);
     let g = treeGroups.get(k); if (g) return g;
-    const proto = treePrototype(kind, 3447 + (kind.length + 5) * 89 + variant * 1567, far);
+    const pk = kind + (far ? 'F' : 'N' + variant); let proto = protoCache.get(pk);
+    if (!proto) protoCache.set(pk, proto = treePrototype(kind, 3447 + (kind.length + 5) * 89 + variant * 1567, far));
     const bark = kind === 'birch' ? mats.birch : mats.bark;
-    const parts = far ? [['trunk', bark], ['core', mats.canopy]] : [['trunk', bark], ['core', mats.canopy], ['leaves', mats.leaves], ['extra', mats.leaves]];
+    const parts = level === 2 ? [['core', mats.canopy]] : far ? [['trunk', bark], ['core', mats.canopy]] : [['trunk', bark], ['core', mats.canopy], ['leaves', mats.leaves], ['extra', mats.leaves]];
     g = {k, far, cap: 0, parts: parts.map(([part, mat]) => ({part, mat, geo: proto[part], mesh: null})), n: 0, list: []};
     treeGroups.set(k, g); return g;
   }
@@ -285,7 +288,7 @@ export function createWorld(canvas, route, opts = {}) {
         const d = Math.sqrt(d2), was = nearSet.has(a), isNear = d < nearR + (was ? 6 : 0);
         if (isNear) nearSet.add(a); else if (was) nearSet.delete(a);
         a.y = t.surf(a.x, a.z) - .05;
-        treeGroup(a.kind, a.variant, !isNear).list.push(a);
+        treeGroup(a.kind, a.variant, isNear ? 0 : d < P.treeVfar ? 1 : 2).list.push(a);
         if (isNear) nn++; else nf++;
         if (Q.blobs && d < 130) blobs.push(a);
       }
@@ -341,6 +344,7 @@ export function createWorld(canvas, route, opts = {}) {
   }
   const grassGeo = crossCard(), flowers = [flowerGeo('#e9e8cd'), flowerGeo('#cfae49')];
   const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, 4096), flowerMesh = flowers.map(g => new THREE.InstancedMesh(g, solid, 512));
+  grassMesh.name = 'gras'; flowerMesh.forEach(f => f.name = 'bloemen');
   [grassMesh, ...flowerMesh].forEach(m => { m.count = 0; m.receiveShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); root.add(m); });
   const grassCache = new Map();
   function grassChunk(k) {
@@ -432,7 +436,7 @@ export function createWorld(canvas, route, opts = {}) {
 
   /* ---------- wolken (ver, zonder schaduw), schuiven mee met de camera ---------- */
   const clouds = [];
-  { const r = random(77); for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mats.cloud); const w = 180 + r() * 110; m.scale.set(w, w * .34, 1); m.userData = {ax: r() * 3000, az: r() * 3000, y: 125 + r() * 110}; m.frustumCulled = false; scene.add(m); clouds.push(m); } }
+  { const r = random(77); for (let i = 0; i < 9; i++) { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), mats.cloud); const w = 180 + r() * 110; m.scale.set(w, w * .34, 1); m.userData = {ax: r() * 3000, az: r() * 3000, y: 125 + r() * 110}; m.frustumCulled = false; m.name = 'wolk'; scene.add(m); clouds.push(m); } }
 
   /* ---------- renners ---------- */
   const me = makeRider({ghost: false, jersey: '#f08a3c'}), ghost = makeRider({ghost: true});
@@ -465,12 +469,15 @@ export function createWorld(canvas, route, opts = {}) {
 
   /* ---------- streaming per frame ---------- */
   let scanAt = {x: Infinity, z: Infinity}, lastM = 0, shadowAt = {x: Infinity, z: Infinity};
+  let streamMax = 0;
   function stream(cx, cz, fx, fz, m, budget) {
+    const ts = performance.now();
     if (Math.hypot(cx - scanAt.x, cz - scanAt.z) > 16) { scanAt = {x: cx, z: cz}; scanTiles(cx, cz); scanRoad(cx, cz); }
     if (Math.abs(m - lastM) > 20 || !live.size) { lastM = m; streamEvents(m); }
     runJobs(budget);
     refillTrees(cx, cz, fx, fz);
     refillGrass(m);
+    streamMax = Math.max(streamMax, performance.now() - ts);
   }
   function settle(m) {
     pointAt(C, m, pC);
@@ -547,7 +554,7 @@ export function createWorld(canvas, route, opts = {}) {
       if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach(m => mtls.add(m));
       if (o.isInstancedMesh) o.dispose();
     });
-    for (const g of treeGroups.values()) g.parts.forEach(p => geos.add(p.geo));
+    protoCache.forEach(pr => Object.values(pr).forEach(g => geos.add(g)));
     [grassGeo, ...flowers, blobGeo, footGeo, boxG].forEach(g => geos.add(g));
     lmCache.forEach(v => geos.add(v.geometry));
     const all = [mats.road, mats.gravel, mats.grass, mats.bare, ...Object.values(mats.fields), mats.brick, mats.plaster, mats.roof, mats.slate, mats.bark, mats.birch, mats.canopy, mats.leaves, mats.grassCards, mats.cloud, mats.blob, ...usedMats];
@@ -561,18 +568,19 @@ export function createWorld(canvas, route, opts = {}) {
   applyQuality(qName);
   settle(0);
   const tBuild = performance.now() - T0;
-  if (opts.debug) window.__dbg2 = {C, G, plan, tiles, scene, renderer, P, PROFILES};
+  if (opts.debug) window.__dbg2 = {C, G, plan, tiles, scene, renderer, camera, P, PROFILES};
   return {
     update, resize, dispose, settle,
     setCamera(mode) { camMode = mode; first = true; },
     setQuality(name) { applyQuality(name); },
+    refreshShadow() { shadowDirty = true; },
     finish() { renderer.getContext().finish(); },
     info: () => ({
       triangles: renderer.info.render.triangles - shadowStats.triangles, calls: renderer.info.render.calls - shadowStats.calls,
       shadowTriangles: shadowStats.triangles, shadowCalls: shadowStats.calls,
       geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures,
       quality: qName, tiles: tiles.size, jobs: jobs.length, trees: treeCount.near + '/' + treeCount.far,
-      plan: plan.count, buildMs: Math.round(tBuild), planMs: Math.round(tPlan)
+      streamMax: +streamMax.toFixed(1), resetStream: (streamMax = 0, undefined), plan: plan.count, buildMs: Math.round(tBuild), planMs: Math.round(tPlan)
     })
   };
 }

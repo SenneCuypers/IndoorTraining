@@ -723,3 +723,13 @@ body[data-mode=route] #profSlot .fig{min-height:0}
 .donesegs li:first-child{border-top:0}
 .donesegs .num{font-family:var(--num);font-weight:600}
 .donesegs small{grid-column:1/-1;color:var(--mute);font-size:12px;font-family:var(--num)}
+
+/* ---------- 3D-wereld in het ritscherm ---------- */
+#stage3d{position:absolute;inset:0;display:none;background:#cedbd3;overflow:hidden}
+#stage3d canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
+body[data-mode=route] #live[data-view="3d"] #stage3d{display:block}
+#live[data-view="3d"] #stageMap,#live[data-view="3d"] #stageProf{display:none}
+body:not(.w3d) #lViews [data-v="3d"],body:not(.w3d) #lDots [data-p="3d"]{display:none}
+.w3dmsg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:min(420px,86%);margin:0;padding:14px 18px;border-radius:14px;background:rgba(13,18,16,.78);color:#fff;text-align:center;font-size:14px}
+.w3dfps{position:absolute;left:12px;bottom:calc(var(--stripH,90px) + 96px);padding:3px 8px;border-radius:8px;background:rgba(13,18,16,.6);color:#cfe;font:12px/1.4 ui-monospace,monospace}
+.w3dcam{position:absolute;right:12px;bottom:calc(var(--stripH,90px) + 92px);background:rgba(13,18,16,.66);color:#fff;border:1px solid rgba(255,255,255,.16)}

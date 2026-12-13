@@ -6,7 +6,7 @@ RR.$ = $;
 /* ---------- instellingen ---------- */
 const SKEY = 'rollenroutes.settings.v1';
 const DEF = {name: '', rider: 75, bike: 9, ftp: 250, hrmax: 190, difficulty: 50, maxgrade: 15, smooth: '1', descent: '1', wind: 0,
-  crr: 0.004, cda: 0.32, eff: 97, proto: 'auto', mapStyle: 'dark', sound: '1',
+  crr: 0.004, cda: 0.32, eff: 97, proto: 'auto', mapStyle: 'dark', sound: '1', world3d: 'v2', worldQ: '',
   metrics: {cad: true, hr: true, spd: true, time: true, dist: true}, driveFolder: '', driveKey: '', libView: 'grid', favs: [], recent: {}};
 const LIM = {rider: [30, 200], bike: [4, 30], ftp: [80, 600], hrmax: [120, 230], difficulty: [0, 100], maxgrade: [5, 25], wind: [-30, 40],
   crr: [0.002, 0.012], cda: [0.18, 0.6], eff: [90, 100]};
@@ -81,7 +81,7 @@ addEventListener('hashchange', route);
 
 /* ---------- instellingenvenster ---------- */
 const setdlg = $('setdlg');
-const FIELDS = ['name', 'rider', 'bike', 'ftp', 'hrmax', 'difficulty', 'maxgrade', 'smooth', 'descent', 'wind', 'crr', 'cda', 'eff', 'proto', 'mapStyle', 'sound', 'driveFolder', 'driveKey'];
+const FIELDS = ['name', 'rider', 'bike', 'ftp', 'hrmax', 'difficulty', 'maxgrade', 'smooth', 'descent', 'wind', 'crr', 'cda', 'eff', 'proto', 'mapStyle', 'sound', 'world3d', 'worldQ', 'driveFolder', 'driveKey'];
 function fillSettings() {
   for (const k of FIELDS) { const el = $('set-' + k); if (el && document.activeElement !== el) el.value = RR.settings[k]; }
   document.querySelectorAll('#metricChecks input').forEach(c => { c.checked = !!RR.settings.metrics[c.dataset.metric]; });

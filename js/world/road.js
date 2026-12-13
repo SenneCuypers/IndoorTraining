@@ -4,8 +4,8 @@
 import * as THREE from '../../lib/three/three.module.min.js';
 import {pointAt} from './route.js';
 
-export const HALF = 3.4, CHUNK = 300, DS = 2;
-const ACROSS = [-3.4, -2.55, -1.7, -.85, 0, .85, 1.7, 2.55, 3.4];
+export const HALF = 3.4, CHUNK = 500, DS = 3;
+const ACROSS = [-3.4, -1.7, 0, 1.7, 3.4];
 // gravel: vanaf de asfaltrand naar buiten (offset, hoogte t.o.v. weg)
 const SHOULDER = [[3.4, .006], [3.83, .006], [4.2, -.14], [4.25, -1.7]];
 // verf over asfalt: kleurvermenigvuldiger (lineair) zodat de middenstreep in hetzelfde materiaal zit
