@@ -706,3 +706,20 @@ body[data-mode=route] #profSlot .fig{min-height:0}
 .rk-b{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
 .rk-b h3{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rk .rc-act{margin-top:6px;justify-content:space-between}
+
+/* ---------- segmenten in de routestudio ---------- */
+.climbs li.on{background:var(--s1);box-shadow:inset 3px 0 0 var(--acc)}
+.climbs .cm{flex:1;min-width:0}
+.climbs .sgn{font:inherit;font-weight:600;color:var(--ink);background:transparent;border:1px solid transparent;border-radius:6px;padding:2px 6px;margin:-3px -6px 1px;width:calc(100% + 12px);min-width:0}
+.climbs .sgn:hover{border-color:var(--line)}
+.climbs .sgn:focus{outline:none;border-color:var(--acc);background:var(--bg)}
+.climbs li .iconbtn{flex:none;opacity:.55}
+.climbs li .iconbtn:hover,.climbs li.on .iconbtn{opacity:1}
+#segHint{margin-top:8px}
+.donesegs{margin:4px 0 18px}
+.donesegs h3{font-size:15px;margin:0 0 6px}
+.donesegs ol{list-style:none;margin:0;padding:0;max-height:180px;overflow:auto}
+.donesegs li{display:grid;grid-template-columns:1fr auto;gap:2px 12px;padding:8px 0;border-top:1px solid var(--line)}
+.donesegs li:first-child{border-top:0}
+.donesegs .num{font-family:var(--num);font-weight:600}
+.donesegs small{grid-column:1/-1;color:var(--mute);font-size:12px;font-family:var(--num)}

@@ -28,6 +28,7 @@ async function saveLocal(it) {
   const o = {id: it.id, name: it.name, pts: it.pts, created: it.created || Date.now(), mod: Date.now()};
   if (it.orig) o.orig = it.orig;
   if (it.src) o.src = it.src;
+  if (it.segs) o.segs = it.segs;
   try { await RR.db.put('routes', it.id, o); } catch (e) { RR.toast('Opslaan mislukt: te weinig ruimte in de browser?'); throw e; }
   it.mod = o.mod; RR.emit('routesave', it.id);
 }
@@ -259,7 +260,7 @@ function moreMenu(btn, key) {
     readyItem(it),
     it.pts && {l: 'Openen in routestudio', icon: 'i-edit', fn: () => RR.go('route/' + key)},
     it.pts && {l: 'GPX downloaden', icon: 'i-dl', fn: () => RR.saveFile(RR.safeName(it.name) + '.gpx', RR.toGPX(it), 'application/gpx+xml')},
-    it.pts && {l: it.kind === 'local' ? 'Dupliceren' : 'Bewaren als eigen route', icon: 'i-copy', fn: async () => { await addLocal(it.name + (it.kind === 'local' ? ' (kopie)' : ''), it.pts.slice(), it.kind === 'drive' ? {src: it.key} : null); renderLib(); RR.toast('Bewaard in Mijn routes.'); }},
+    it.pts && {l: it.kind === 'local' ? 'Dupliceren' : 'Bewaren als eigen route', icon: 'i-copy', fn: async () => { await addLocal(it.name + (it.kind === 'local' ? ' (kopie)' : ''), it.pts.slice(), Object.assign(it.kind === 'drive' ? {src: it.key} : {}, it.segs ? {segs: it.segs} : {})); renderLib(); RR.toast('Bewaard in Mijn routes.'); }},
     it.kind === 'local' && {l: 'Verwijderen', icon: 'i-trash', danger: true, fn: async () => {
       if (!await RR.confirm(`"${it.name}" verwijderen${where()}?`, 'Verwijderen', true)) return;
       await delLocal(it); renderLib();
@@ -308,8 +309,9 @@ const fitOpts = () => ({padding: [36, 36]});
  * Routestudio
  * W = werkkopie {item, name, pts, hist, fut, saved}
  * ===================================================================== */
-let W = null, A = null, climbs = [], sel = null, pick = null;
-const setW = pts => { W.pts = pts; A = RR.analyse(pts); climbs = RR.climbs(A); };
+let W = null, A = null, climbs = [], sel = null, pick = null, act = null;
+/* climbs = de segmenten van de route: eigen lijst (W.segs) of automatisch herkende beklimmingen */
+const setW = (pts, segs) => { W.pts = pts; if (segs !== undefined) W.segs = segs; A = RR.analyse(pts); climbs = RR.segList(A, W.segs); act = null; };
 
 async function prepare(key) {
   const it = byKey(key);
@@ -320,7 +322,7 @@ async function prepare(key) {
     } else return false;
   }
   if (!W || W.item !== it) {
-    W = {item: it, name: it.name, hist: [], fut: [], saved: it.pts};
+    W = {item: it, name: it.name, hist: [], fut: [], saved: it.pts, segs: it.segs || null, savedSegs: it.segs || null};
     setW(it.pts); sel = null; pick = null;
     drawMap(true);
   }
@@ -333,7 +335,7 @@ async function openStudio(key) {
   setTimeout(() => { map.invalidateSize(); refit(); drawProfile(); }, 30);
   RR.setGuard(async () => !dirty() || document.body.classList.contains('riding') || RR.confirm('Je wijzigingen aan deze route zijn nog niet bewaard. Toch verlaten?', 'Verlaten'));
 }
-const dirty = () => !!W && (W.pts !== W.saved || W.name !== W.item.name);
+const dirty = () => !!W && (W.pts !== W.saved || W.name !== W.item.name || W.segs !== W.savedSegs);
 
 function drawMap(fit) {
   routeLayer.clearLayers();
@@ -449,7 +451,8 @@ function drawProfile() {
     const x0 = Math.max(PAD.l, Sc.x(k.a)), x1 = Math.min(Wd - PAD.r, Sc.x(k.b)), yt = Sc.y(k.top) - 8;
     c.strokeStyle = 'rgba(240,240,231,.35)'; c.lineWidth = 1;
     c.beginPath(); c.moveTo(x0, yt + 4); c.lineTo(x0, yt); c.lineTo(x1, yt); c.lineTo(x1, yt + 4); c.stroke();
-    const lbl = (x1 - x0 > 70 ? 'K' + k.nr + '  ' : '') + pct(k.avg);
+    const nm = k.own ? (k.name.length > 16 ? k.name.slice(0, 15) + '…' : k.name) : 'K' + k.nr;
+    const lbl = (x1 - x0 > (k.own ? 40 + nm.length * 7 : 70) ? nm + '  ' : '') + pct(k.avg);
     c.font = '600 11px "Geist Mono", ui-monospace, monospace';
     const tw = c.measureText(lbl).width + 12, cx = Math.max(PAD.l + tw / 2, Math.min(Wd - PAD.r - tw / 2, (x0 + x1) / 2)), ty = Math.max(10, yt - 11);
     c.fillStyle = bg; c.strokeStyle = BANDS[band(k.avg)].c; c.lineWidth = 1.2; c.beginPath();
@@ -524,7 +527,10 @@ fig.addEventListener('pointerleave', ev => { if (ev.pointerType === 'mouse') { h
 /* ---------- selectie en bewerkingen ---------- */
 function showSel(light) {
   const has = !!(sel && sel[1] - sel[0] > 20);
-  ['tKeep', 'tCut', 'tDup', 'tClear'].forEach(id => { $(id).disabled = !has; });
+  ['tKeep', 'tCut', 'tDup', 'tClear', 'tSeg'].forEach(id => { $(id).disabled = !has; });
+  const k = act != null && climbs[act];
+  $('tSegSet').hidden = !k; $('tSegSet').disabled = !has || !k || (Math.abs(k.a - sel[0]) < 5 && Math.abs(k.b - sel[1]) < 5);
+  if (k) $('tSegSet').querySelector('span').textContent = '"' + RR.segName(k) + '" aanpassen';
   if (document.activeElement !== $('selA')) $('selA').value = has ? (sel[0] / 1000).toFixed(1) : '';
   if (document.activeElement !== $('selB')) $('selB').value = has ? (sel[1] / 1000).toFixed(1) : '';
   if (has) {
@@ -547,8 +553,15 @@ $('selB').addEventListener('change', selFromInputs);
 
 function apply(pts, msg) {
   if (!pts || pts.length < 2) { RR.toast('Daarna blijft er geen route over.'); return; }
-  W.hist.push({pts: W.pts}); W.fut = [];
-  setW(pts); sel = null; pick = null;
+  W.hist.push({pts: W.pts, segs: W.segs}); W.fut = [];
+  const old = W.segs;
+  setW(pts);
+  if (old) {                                   // eigen segmenten terugzoeken op de bewerkte route
+    W.segs = RR.segMove(A, pts, old); climbs = RR.segList(A, W.segs);
+    const lost = old.length - W.segs.length;
+    if (lost) msg = (msg ? msg + ' ' : '') + (lost === 1 ? '1 segment viel weg' : lost + ' segmenten vielen weg') + ' door deze bewerking.';
+  }
+  sel = null; pick = null;
   renderStudio(); drawMap(true);
   if (msg) RR.toast(msg);
 }
@@ -564,7 +577,7 @@ $('tDup').onclick = async () => {
   if (r.gap > 150 && !await RR.confirm(`Na het stuk spring je terug naar het begin ervan: ${gapText(r.gap)}. De app verbindt dat met een rechte lijn. Doorgaan?`, 'Verdubbelen')) return;
   apply(r.pts, 'Stuk verdubbeld: je rijdt het twee keer na elkaar.');
 };
-$('tClear').onclick = () => { sel = null; showSel(); };
+$('tClear').onclick = () => { sel = null; act = null; renderStudio(); };
 $('tRev').onclick = () => apply(RR.edit.reverse(W.pts), 'Route omgekeerd.');
 $('tRep').onclick = ev => RR.menu(ev.currentTarget, [2, 3, 4, 5].map(n => ({l: n + ' rondes', fn: async () => {
   const r = RR.edit.repeat(W.saved === W.pts ? W.pts : W.pts, n);
@@ -576,8 +589,8 @@ $('tReset').onclick = async () => {
   if (W.pts === orig) { RR.toast('Dit is al de originele route.'); return; }
   apply(orig, 'Originele route hersteld. Je kan dit ongedaan maken.');
 };
-$('stUndo').onclick = () => { if (!W.hist.length) return; W.fut.push({pts: W.pts}); setW(W.hist.pop().pts); sel = null; renderStudio(); drawMap(true); };
-$('stRedo').onclick = () => { if (!W.fut.length) return; W.hist.push({pts: W.pts}); setW(W.fut.pop().pts); sel = null; renderStudio(); drawMap(true); };
+$('stUndo').onclick = () => { if (!W.hist.length) return; W.fut.push({pts: W.pts, segs: W.segs}); const h = W.hist.pop(); setW(h.pts, h.segs || null); sel = null; renderStudio(); drawMap(true); };
+$('stRedo').onclick = () => { if (!W.fut.length) return; W.hist.push({pts: W.pts, segs: W.segs}); const h = W.fut.pop(); setW(h.pts, h.segs || null); sel = null; renderStudio(); drawMap(true); };
 $('stName').addEventListener('input', () => { if (W) { W.name = $('stName').value.trim() || 'Naamloze route'; renderBar(); } });
 $('stBack').onclick = () => RR.go('routes');
 $('stRide').onclick = () => { if (W) { touch(W.item.key); RR.ride.start({mode: 'route'}); } };
@@ -585,14 +598,14 @@ async function save() {
   const it = W.item;
   if (it.kind !== 'local') return saveAsNew();
   if (!it.orig && W.pts !== it.pts) it.orig = it.pts;           // origineel altijd bewaren
-  it.pts = W.pts; it.name = W.name;
+  it.pts = W.pts; it.name = W.name; it.segs = W.segs || null;
   await saveLocal(it);
-  W.saved = W.pts; renderBar(); renderLib(); RR.toast('Bewaard. Het origineel kan je altijd terugzetten.');
+  W.saved = W.pts; W.savedSegs = W.segs; renderBar(); renderLib(); RR.toast('Bewaard. Het origineel kan je altijd terugzetten.');
 }
 async function saveAsNew() {
   const src = W.item;
-  const it = await addLocal(W.name + (src.kind === 'local' && W.name === src.name ? ' (bewerkt)' : ''), W.pts, {orig: src.orig || src.pts, src: src.key});
-  W = {item: it, name: it.name, hist: W.hist, fut: W.fut, saved: it.pts}; setW(it.pts);
+  const it = await addLocal(W.name + (src.kind === 'local' && W.name === src.name ? ' (bewerkt)' : ''), W.pts, {orig: src.orig || src.pts, src: src.key, segs: W.segs || null});
+  W = {item: it, name: it.name, hist: W.hist, fut: W.fut, saved: it.pts, segs: it.segs, savedSegs: it.segs}; setW(it.pts);
   renderLib(); RR.setGuard(null); location.replace('#route/' + encodeURIComponent(it.key));
   RR.toast('Bewaard als nieuwe route in Mijn routes.');
 }
@@ -607,9 +620,47 @@ $('stMore').onclick = ev => RR.menu(ev.currentTarget, [
     await delLocal(W.item); W = null; RR.setGuard(null); renderLib(); RR.go('routes');
   }}
 ]);
+/* ---------- eigen segmenten ---------- */
+const mkSeg = (a, b, name) => { const ia = RR.idxAt(A, a), ib = RR.idxAt(A, b); return {name, a: A.d[ia], b: A.d[ib], la: [W.pts[ia][0], W.pts[ia][1]], lb: [W.pts[ib][0], W.pts[ib][1]]}; };
+/* wijziging aan de lijst; de eerste keer worden de herkende beklimmingen je eigen lijst */
+function segEdit(fn, msg) {
+  W.hist.push({pts: W.pts, segs: W.segs}); W.fut = [];
+  const l = W.segs ? W.segs.map(x => Object.assign({}, x)) : climbs.map(k => mkSeg(k.a, k.b, RR.segName(k)));
+  const keep = fn(l);
+  l.sort((x, y) => x.a - y.a);
+  W.segs = l; climbs = RR.segList(A, W.segs);
+  act = keep ? l.indexOf(keep) : null; if (act < 0) act = null;
+  renderStudio(); if (msg) RR.toast(msg);
+}
+$('tSeg').onclick = () => {
+  if (!sel) return;
+  segEdit(l => { const s = mkSeg(sel[0], sel[1], 'Segment ' + (l.length + 1)); l.push(s); return s; }, 'Segment toegevoegd. Tik op de naam om ze te wijzigen.');
+};
+$('tSegSet').onclick = () => {
+  if (!sel || act == null || !climbs[act]) return;
+  const i = act;
+  segEdit(l => { l[i] = mkSeg(sel[0], sel[1], l[i].name); return l[i]; }, 'Segment aangepast.');
+};
+$('segAuto').onclick = async () => {
+  if (!await RR.confirm('Je eigen segmenten wissen en de beklimmingen weer automatisch laten herkennen?', 'Automatisch herkennen')) return;
+  W.hist.push({pts: W.pts, segs: W.segs}); W.fut = [];
+  W.segs = null; climbs = RR.segList(A, null); act = null; sel = null; renderStudio();
+};
+$('climbs').addEventListener('change', ev => {
+  const inp = ev.target.closest('input.sgn'); if (!inp) return;
+  const i = +inp.dataset.c, v = inp.value.trim().slice(0, 40);
+  if (!climbs[i] || v === RR.segName(climbs[i])) return;
+  if (!v) { inp.value = RR.segName(climbs[i]); return; }
+  segEdit(l => { l[i].name = v; return l[i]; });
+});
+$('climbs').addEventListener('keydown', ev => { if (ev.key === 'Enter' && ev.target.matches('input.sgn')) ev.target.blur(); });
 $('climbs').addEventListener('click', ev => {
+  const del = ev.target.closest('[data-sdel]');
+  if (del) { const i = +del.dataset.sdel; segEdit(l => { l.splice(i, 1); }, 'Segment verwijderd. Je kan dit ongedaan maken.'); sel = null; showSel(); return; }
   const li = ev.target.closest('li[data-c]'); if (!li) return;
   const k = climbs[+li.dataset.c]; if (!k) return;
+  act = +li.dataset.c;
+  document.querySelectorAll('#climbs li').forEach(x => x.classList.toggle('on', x === li));
   sel = [k.a, k.b]; showSel();
   const i0 = RR.idxAt(A, k.a), i1 = RR.idxAt(A, k.b);
   map.fitBounds(L.latLngBounds(W.pts.slice(i0, i1 + 1).map(q => [q[0], q[1]])), Object.assign(fitOpts(), {maxZoom: 15}));
@@ -633,10 +684,15 @@ function renderStudio() {
   $('stStats').innerHTML = rows.map(([l, v]) => `<div><dt>${l}</dt><dd>${esc(v)}</dd></div>`).join('');
   $('stEst').textContent = `Duur geschat bij een constant vermogen van ${Math.round(S().ftp * RR.ESTIMATE_PCT)} W (70% van je FTP), ${S().rider} kg renner en ${S().bike} kg fiets.`;
   $('profInfo').textContent = `Hoogte afgevlakt over 60 m, uitschieters verwijderd`;
-  $('climbsH').textContent = climbs.length ? `Beklimmingen · ${climbs.length}` : 'Beklimmingen';
-  $('climbs').innerHTML = climbs.map((k, i) => `<li data-c="${i}" tabindex="0"><span class="cn" style="--c:${BANDS[band(k.avg)].c}">${k.nr}</span>` +
-    `<span class="cm"><b>${km(k.len)}</b> aan ${pct(k.avg)}<small>km ${RR.n1(k.a / 1000)} · +${Math.round(k.gain)} m · max ${pct(k.max)}</small></span></li>`).join('')
-    || '<li class="none">Geen beklimmingen van betekenis.</li>';
+  $('climbsH').textContent = climbs.length ? `Segmenten · ${climbs.length}` : 'Segmenten';
+  $('climbs').innerHTML = climbs.map((k, i) => `<li data-c="${i}" class="${act === i ? 'on' : ''}"><span class="cn" style="--c:${BANDS[band(k.avg)].c}">${k.nr}</span>` +
+    `<span class="cm"><input class="sgn" data-c="${i}" value="${esc(RR.segName(k))}" maxlength="40" aria-label="Naam van segment ${k.nr}" enterkeyhint="done">` +
+    `<small>km ${RR.n1(k.a / 1000)}–${RR.n1(k.b / 1000)} · ${km(k.len)} aan ${pct(k.avg)} · +${Math.round(k.gain)} m · max ${pct(k.max)}</small></span>` +
+    `<button class="iconbtn sm" data-sdel="${i}" aria-label="${esc(RR.segName(k))} verwijderen" title="Verwijderen"><svg><use href="#i-x"/></svg></button></li>`).join('')
+    || '<li class="none">Geen beklimmingen herkend. Selecteer een stuk en kies "Als segment".</li>';
+  $('segAuto').hidden = !W.segs;
+  $('segHint').textContent = W.segs ? 'Je eigen segmenten. Ze worden met de route bewaard en gaan mee naar je andere toestellen.'
+    : 'Automatisch herkende beklimmingen. Pas er een aan, geef ze een naam of voeg een stuk toe, en de lijst wordt de jouwe.';
   renderBar(); showSel();
 }
 RR.on('settings', () => { if (W && document.body.dataset.view === 'studio') renderStudio(); });

@@ -60,7 +60,7 @@ function start(o) {
   };
   if (o.mode === 'route') {
     Rt.clearSel();
-    ride.title = Rt.name; ride.pts = Rt.pts; ride.A = Rt.A; ride.len = Rt.A.len; ride.climbs = Rt.climbs.slice();
+    ride.title = Rt.name; ride.pts = Rt.pts; ride.A = Rt.A; ride.len = Rt.A.len; ride.climbs = Rt.climbs.slice(); ride.segRes = [];
     ride.cum = new Float64Array(ride.A.n);                 // klimmeters tot elk punt, voor "nog te klimmen"
     for (let i = 1; i < ride.A.n; i++) ride.cum[i] = ride.cum[i - 1] + Math.max(0, ride.A.e[i] - ride.A.e[i - 1]);
     ride.curG = ride.A.g[0];
@@ -241,6 +241,7 @@ function tick() {
       const np = RR.posAt(ride.A, ride.pts, ride.m);
       if (ride.lastEle != null && np.ele > ride.lastEle) ride.up += np.ele - ride.lastEle;
       ride.lastEle = np.ele;
+      segTiming(ride.m - dm, ride.m);
     } else if (g > 0) ride.up += dm * g / 100;
     if (ride.mode === 'workout') {
       const s = curSeg();
@@ -256,6 +257,22 @@ function tick() {
     if (ride.mode === 'workout' && ride.elapsed >= ride.dur) { finish(true); return; }
   } else control(false, dt);
   render(now);
+}
+/* tijd per segment: start bij het begin, stop aan het einde (alleen als je het hele stuk reed) */
+function segTiming(m0, m1) {
+  ride.climbs.forEach((k, i) => {
+    let r = ride.segOn && ride.segOn[i];
+    if (!r && m0 <= k.a && m1 > k.a) {
+      const f = (k.a - m0) / Math.max(1e-6, m1 - m0);
+      (ride.segOn = ride.segOn || {})[i] = {t0: ride.elapsed - (1 - f) * ((m1 - m0) / Math.max(0.01, ride.v)), p0: ride.pSum, n0: ride.pN, up0: ride.up};
+    } else if (r && m0 < k.b && m1 >= k.b) {
+      const f = (k.b - m0) / Math.max(1e-6, m1 - m0), t = ride.elapsed - (1 - f) * ((m1 - m0) / Math.max(0.01, ride.v)) - r.t0;
+      const n = ride.pN - r.n0, w = n ? Math.round((ride.pSum - r.p0) / n) : 0;
+      ride.segRes.push({name: RR.segName(k), len: k.len, avg: k.avg, t, w, kmh: k.len / Math.max(1, t) * 3.6});
+      delete ride.segOn[i];
+      RR.toast(`${RR.segName(k)}: ${RR.fmtTime(t)} · ${w} W · ${RR.n1(k.len / Math.max(1, t) * 3.6)} km/u`);
+    }
+  });
 }
 function record(P) {
   const hr = T().hr(), cad = T().cadence(), r = {t: Date.now(), d: ride.m, v: ride.v, p: P, cad: cad || 0, hr: hr || 0, lap: 0};
@@ -401,16 +418,16 @@ function climbCard(pos, now) {
   card.classList.toggle('on', !!onC);
   card.classList.toggle('soon', !!nextC && nextC.a - m <= 500);
   if (onC) {
-    $('ccE').innerHTML = `<i class="cdot"></i>Beklimming ${onC.nr} · bezig`;
+    $('ccE').innerHTML = `<i class="cdot"></i>${RR.esc(RR.segName(onC))} · bezig`;
     $('ccH').textContent = `nog ${fmtLeft(onC.b - m)}`;
     $('ccP').textContent = `nog ${Math.max(0, Math.round(onC.top - pos.ele))} hm · gem. ${RR.pct(onC.avg)} · max ${RR.pct(onC.max)}`;
   } else if (nextC) {
     const soon = nextC.a - m <= 500;
-    $('ccE').innerHTML = `<i class="cdot"></i>${soon ? `Beklimming ${nextC.nr} begint over ${fmtLeft(nextC.a - m)}` : `Volgende beklimming over ${fmtLeft(nextC.a - m)}`}`;
+    $('ccE').innerHTML = `<i class="cdot"></i>${soon || nextC.own ? `${RR.esc(RR.segName(nextC))} ${soon ? 'begint ' : ''}over ${fmtLeft(nextC.a - m)}` : `Volgende beklimming over ${fmtLeft(nextC.a - m)}`}`;
     $('ccH').textContent = `${RR.km(nextC.len)} aan ${RR.pct(nextC.avg)}`;
     $('ccP').textContent = `+${Math.round(nextC.gain)} m · max ${RR.pct(nextC.max)}`;
   } else {
-    $('ccE').innerHTML = `<i class="cdot"></i>${ride.climbs.length ? 'Geen beklimmingen meer' : 'Geen beklimmingen op deze route'}`;
+    $('ccE').innerHTML = `<i class="cdot"></i>${ride.climbs.length ? (ride.climbs[0].own ? 'Geen segmenten meer' : 'Geen beklimmingen meer') : 'Geen beklimmingen op deze route'}`;
     $('ccH').textContent = `nog ${fmtLeft(ride.len - m)}`;
     $('ccP').textContent = `tot de finish · +${Math.round(Math.max(0, ride.cum[ride.A.n - 1] - ride.cum[RR.idxAt(ride.A, m)]))} m`;
   }
@@ -583,6 +600,10 @@ function showDone(r, complete) {
   const d = new Date(r.startT);
   $('doneSub').textContent = `${r.title} · ${d.toLocaleDateString('nl-BE', {weekday: 'long', day: 'numeric', month: 'long'})}`;
   $('doneStats').innerHTML = summary(r).map(([l, v]) => `<div><dt>${l}</dt><dd>${RR.esc(v)}</dd></div>`).join('');
+  const sr = r.segRes || [];
+  $('doneSegs').hidden = !sr.length;
+  $('doneSegs').innerHTML = sr.length ? '<h3>Segmenten</h3><ol>' + sr.map(x => `<li><b>${RR.esc(x.name)}</b><span class="num">${RR.fmtTime(x.t)}</span>` +
+    `<small>${RR.km(x.len)} aan ${RR.pct(x.avg)} · ${x.w} W · ${RR.n1(x.kmh)} km/u</small></li>`).join('') + '</ol>' : '';
   chart(r);
   document.body.classList.remove('counting');
   $('donedlg').showModal();
@@ -619,7 +640,7 @@ $('donedlg').addEventListener('close', () => {
 
 /* ---------- laatste rit bewaren (ook als de app onverwacht sluit) ---------- */
 function snapshot() {
-  const keep = ['mode', 'title', 'startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec'];
+  const keep = ['mode', 'title', 'startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec', 'segRes'];
   const o = {}; keep.forEach(k => { o[k] = ride[k]; });
   return o;
 }

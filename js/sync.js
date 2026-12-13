@@ -25,8 +25,8 @@ const SYNCED = ['name', 'rider', 'bike', 'ftp', 'hrmax', 'difficulty', 'maxgrade
 /* wat per stuk in Drive komt; gewiste workouts staan in "deleted" als w:<id> */
 const KINDS = [
   {kind: 'route', store: 'routes', file: 'route-', del: '', valid: r => Array.isArray(r.pts),
-    out: (id, r, mod) => ({id, name: r.name, pts: r.pts, created: r.created, mod, orig: r.orig, src: r.src}),
-    in: (id, r, mod) => { const o = {id, name: r.name || 'Route', pts: r.pts, created: r.created || Date.now(), mod}; if (r.orig) o.orig = r.orig; if (r.src) o.src = r.src; return o; }},
+    out: (id, r, mod) => ({id, name: r.name, pts: r.pts, created: r.created, mod, orig: r.orig, src: r.src, segs: r.segs || undefined}),
+    in: (id, r, mod) => { const o = {id, name: r.name || 'Route', pts: r.pts, created: r.created || Date.now(), mod}; if (r.orig) o.orig = r.orig; if (r.src) o.src = r.src; if (Array.isArray(r.segs)) o.segs = r.segs; return o; }},
   {kind: 'workout', store: 'workouts', file: 'workout-', del: 'w:', valid: w => Array.isArray(w.steps),
     out: (id, w, mod) => Object.assign({}, w, {id, mod}),
     in: (id, w, mod) => { const o = Object.assign({}, w, {id, mod, builtin: false}); delete o.shared; return o; }}

@@ -188,6 +188,32 @@ RR.climbs = A => {
   return out;
 };
 
+/* ---------- eigen segmenten ----------
+ * Een route kan een eigen lijst segmenten hebben: [{name, a, b, la: [lat, lon], lb: [lat, lon]}]
+ * (a, b in meter vanaf de start; la/lb om ze na het bewerken van de route terug te vinden).
+ * Zonder eigen lijst gebruiken we de automatisch herkende beklimmingen. */
+RR.segOf = (A, a, b, name) => {
+  const i0 = RR.idxAt(A, a), i1 = Math.max(i0 + 1, RR.idxAt(A, b)), st = RR.segStats(A, i0, Math.min(A.n - 1, i1));
+  return {a: A.d[i0], b: A.d[Math.min(A.n - 1, i1)], len: st.len, gain: st.up, avg: st.avg, max: st.mx, top: st.top, name: name || ''};
+};
+RR.segList = (A, segs) => {
+  const out = Array.isArray(segs) ? segs.map((s, i) => Object.assign(RR.segOf(A, s.a, s.b, s.name), {si: i, own: true})) : RR.climbs(A);
+  out.forEach((c, k) => { c.nr = k + 1; });
+  return out;
+};
+RR.segName = k => k.name || 'Beklimming ' + k.nr;
+/* segmenten terugzoeken op een bewerkte route (inkorten, knippen, omkeren…); wat niet meer past valt weg */
+RR.segMove = (A, pts, segs) => {
+  const out = [];
+  for (const s of segs || []) {
+    if (!s.la || !s.lb) continue;
+    const pa = RR.nearest(pts, s.la[0], s.la[1]), pb = RR.nearest(pts, s.lb[0], s.lb[1]);
+    if (pa.dist > 40 || pb.dist > 40 || A.d[pb.i] - A.d[pa.i] < 50) continue;
+    out.push({name: s.name, a: A.d[pa.i], b: A.d[pb.i], la: s.la, lb: s.lb});
+  }
+  return out.sort((x, y) => x.a - y.a);
+};
+
 /* ---------- fysica ----------
  * Kracht op de pedalen × rendement = weerstand van zwaartekracht, rolweerstand en lucht.
  * s = instellingen: rider, bike (kg), crr, cda (m²), eff (0–1), wind (km/u tegenwind). */
