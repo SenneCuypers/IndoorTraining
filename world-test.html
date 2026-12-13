@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Virtuele wereld – test</title>
+<style>
+  html,body{margin:0;height:100%;background:#101513;color:#f0f0e7;font:15px/1.4 -apple-system,system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block}
+  .glass{background:rgba(16,21,19,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);border-radius:16px}
+  #hud{position:fixed;top:max(12px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:8px 10px}
+  .cell{padding:4px 12px;min-width:64px}
+  .cell small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#a9b8ae}
+  .cell b{font:700 26px/1.1 ui-monospace,Menlo,monospace}
+  .cell span{font-size:12px;color:#a9b8ae}
+  #gr{border-radius:12px;color:#17201a}
+  #gr small,#gr span{color:rgba(23,32,26,.75)}
+  #next{position:fixed;top:calc(max(12px,env(safe-area-inset-top)) + 84px);right:12px;padding:10px 14px;max-width:240px}
+  #next small{display:block;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#f0a060}
+  #next b{font-size:18px}
+  #bar{position:fixed;left:12px;right:12px;bottom:max(12px,env(safe-area-inset-bottom));display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px}
+  button,select,label.file{font:600 15px inherit;color:#f0f0e7;background:#222d26;border:1px solid #303d35;border-radius:12px;padding:10px 14px;cursor:pointer}
+  button.on{background:#c5e4b4;color:#101513;border-color:#c5e4b4}
+  #pw{flex:1;min-width:140px;accent-color:#c5e4b4}
+  #pwv{font:700 16px ui-monospace,Menlo,monospace;min-width:60px;text-align:right}
+  label.file input{display:none}
+  #load{position:fixed;inset:0;display:grid;place-items:center;background:#101513;font-size:17px}
+  #load[hidden]{display:none}
+  #note{position:fixed;left:12px;top:calc(max(12px,env(safe-area-inset-top)) + 84px);padding:8px 12px;font-size:12px;color:#a9b8ae;max-width:230px}
+  @media (max-width:720px){#hud{left:8px;right:8px;transform:none;flex-wrap:wrap;justify-content:space-between}.cell{min-width:0;padding:2px 6px}.cell b{font-size:20px}#next{top:auto;bottom:150px;right:8px}#note{display:none}}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud" class="glass">
+  <div class="cell"><small>Vermogen</small><b id="hP">0</b> <span>W</span></div>
+  <div class="cell"><small>Snelheid</small><b id="hV">0</b> <span>km/u</span></div>
+  <div class="cell" id="gr"><small>Helling</small><b id="hG">0%</b></div>
+  <div class="cell"><small>Afstand</small><b id="hD">0,0</b> <span id="hL">km</span></div>
+</div>
+<div id="next" class="glass"><small id="nE"></small><b id="nT"></b></div>
+<div id="note" class="glass">Testpagina – los van de app. Vermogen is gesimuleerd. De trainer wordt hier niet aangestuurd.</div>
+<div id="bar" class="glass">
+  <button id="play" class="on">Pauze</button>
+  <input id="pw" type="range" min="80" max="450" step="10" value="230"><span id="pwv">230 W</span>
+  <button id="ff">Tempo 1×</button>
+  <button id="cam">Camera: achter</button>
+  <button id="jump">Volgende klim</button>
+  <button id="gh">Ghost (record)</button>
+  <select id="rsel"><option value="test">Heuvelronde (test)</option><option value="demo">Voorbeeldronde</option></select>
+  <label class="file">GPX…<input id="file" type="file" accept=".gpx,application/gpx+xml"></label>
+</div>
+<div id="load">3D-wereld bouwen…</div>
+
+<script src="js/geo.js"></script>
+<script src="js/store.js"></script>
+<script type="module">
+import {createWorld} from './js/world.js';
+const RR = window.RR, $ = id => document.getElementById(id);
+const q = RR.phys.params({rider: 75, bike: 9});
+let world = null, R = null, A = null, climbs = [], m = 0, v = 0, gm = null, gv = 0, paused = false, ff = 1, cams = ['achter', 'zij', 'hoog'], ci = 0;
+
+function load(rt) {
+  $('load').hidden = false;
+  setTimeout(() => {
+    if (world) world.dispose();
+    A = RR.analyse(rt.pts); climbs = RR.climbs(A); R = rt;
+    const canvas = $('c').cloneNode(); $('c').replaceWith(canvas);
+    world = createWorld(canvas, {name: rt.name, pts: rt.pts, d: A.d, e: A.e, g: A.g, len: A.len, climbs, colorFor: RR.bandC}, {debug: true});
+    m = 0; v = 0; gm = gm != null ? 0 : null; gv = 0;
+    world.setCamera(cams[ci]);
+    $('hL').textContent = 'van ' + RR.n1(A.len / 1000) + ' km';
+    $('load').hidden = true;
+  }, 30);
+}
+
+/* routes uit de app (zelfde browser) tonen, alleen lezen */
+RR.db.ready.then(async () => {
+  const add = (val, name) => { const o = document.createElement('option'); o.value = val; o.textContent = name; $('rsel').appendChild(o); };
+  for (const [k, r] of await RR.db.all('routes')) if (r && r.pts && r.pts.length > 1) add('r:' + k, r.name || 'Route');
+  for (const [k, r] of await RR.db.all('cache')) if (r && r.pts && r.pts.length > 1) add('c:' + k, (r.name || 'Route') + ' (gedeeld)');
+});
+$('rsel').onchange = async () => {
+  const s = $('rsel').value;
+  if (s === 'demo') return load(RR.demo());
+  if (s === 'test') return load(testRoute());
+  const r = await RR.db.get(s[0] === 'r' ? 'routes' : 'cache', s.slice(2));
+  if (r) load(r);
+};
+$('file').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try { load(RR.parseGPX(await f.text(), f.name)); } catch (err) { alert('Kon de GPX niet lezen: ' + err.message); }
+};
+$('play').onclick = () => { paused = !paused; $('play').textContent = paused ? 'Verder' : 'Pauze'; $('play').classList.toggle('on', !paused); };
+$('pw').oninput = () => { $('pwv').textContent = $('pw').value + ' W'; };
+$('ff').onclick = () => { ff = ff === 1 ? 4 : ff === 4 ? 10 : 1; $('ff').textContent = 'Tempo ' + ff + '×'; $('ff').classList.toggle('on', ff > 1); };
+$('cam').onclick = () => { ci = (ci + 1) % cams.length; world.setCamera(cams[ci]); $('cam').textContent = 'Camera: ' + cams[ci]; };
+$('jump').onclick = () => { const c = climbs.find(c => c.a > m + 160) || climbs[0]; if (c) { m = Math.max(0, c.a - 150); if (gm != null) gm = m + 14; } };
+$('gh').onclick = () => { gm = gm == null ? m + 14 : null; gv = v; $('gh').classList.toggle('on', gm != null); };
+addEventListener('resize', () => world && world.resize());
+
+let t0 = performance.now(), fps = 0, fN = 0, fT = 0;
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.1, (now - t0) / 1000); t0 = now;
+  if (!world) return;
+  const P = +$('pw').value, pos = RR.posAt(A, R.pts, m), g = pos.g;
+  if (!paused) {
+    for (let k = 0; k < ff; k++) {
+      v = RR.phys.step(v, P, RR.posAt(A, R.pts, m).g, dt, q); m += v * dt;
+      if (gm != null) { gv = RR.phys.step(gv, P * 1.04, RR.posAt(A, R.pts, gm).g, dt, q); gm += gv * dt; }
+    }
+    if (m >= A.len) { m = 0; if (gm != null) gm = 0; }
+  }
+  const cad = paused ? 0 : g > 7.5 ? 68 : 88;
+  world.update({m, speed: v, cadence: cad, g, ghostM: gm, dt});
+  $('hP').textContent = paused ? 0 : P;
+  $('hV').textContent = RR.n1(v * 3.6);
+  $('hG').textContent = RR.n1(g) + '%';
+  $('gr').style.background = RR.bandC(g);
+  $('hD').textContent = RR.n1(m / 1000);
+  const on = climbs.find(c => m >= c.a && m <= c.b), nx = climbs.find(c => c.a > m);
+  if (on) { $('nE').textContent = 'Beklimming ' + on.nr + ' · bezig'; $('nT').textContent = 'nog ' + RR.km(on.b - m) + ' · ' + RR.n1(on.avg) + '% gem.'; }
+  else if (nx) { $('nE').textContent = 'Volgende beklimming'; $('nT').textContent = 'over ' + RR.km(nx.a - m); }
+  else { $('nE').textContent = 'Geen beklimmingen meer'; $('nT').textContent = 'nog ' + RR.km(A.len - m); }
+  fN++; fT += dt; if (fT > 1) { fps = fN / fT; fN = 0; fT = 0; window.__fps = fps; }
+}
+/* fictieve heuvelronde van ±13 km met drie klimmen (tot ±13%) */
+function testRoute() {
+  const pts = [], N = 1300, c = [50.80, 3.70], hills = [[.13, 48, .032], [.42, 72, .05], [.72, 38, .017]];
+  for (let k = 0; k <= N; k++) {
+    const t = k / N, a = t * Math.PI * 2, r = .018 + .004 * Math.sin(2 * a + 1) + .0015 * Math.sin(7 * a);
+    const ele = 25 + hills.reduce((s, [p, h, w]) => s + h * Math.exp(-(((t - p) / w) ** 2)), 0) + 2 * Math.sin(17 * a);
+    pts.push([+(c[0] + r * Math.sin(a) * .63).toFixed(6), +(c[1] + r * Math.cos(a)).toFixed(6), +ele.toFixed(1)]);
+  }
+  return {name: 'Heuvelronde', pts};
+}
+window.__go = x => { m = x; if (gm != null) gm = x + 14; }; window.__climbs = () => climbs;
+load(testRoute());
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
