@@ -9,5 +9,7 @@
 window.RR = window.RR || {};
 window.RR.config = {
   driveFolder: '',
-  googleApiKey: ''
+  googleApiKey: '',
+  /* Inloggen met Google (eigen routes en instellingen in je eigen Drive). Openbare client-ID: geen geheim. */
+  googleClientId: '966873334939-hsm0ffc8hlpsh97btcfm13keaievs3vq.apps.googleusercontent.com'
 };

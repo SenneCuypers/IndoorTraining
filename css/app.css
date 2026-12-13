@@ -688,3 +688,21 @@ body[data-mode=route] #live[data-view=data] #lPanel .cell.pow{grid-row:span 3}
 @media (max-width:720px){body[data-mode=route] #live .leaflet-bottom{bottom:calc(var(--stripH) + 72px + var(--safe-b))}}
 body[data-mode=route] #profSlot{overflow:hidden}
 body[data-mode=route] #profSlot .fig{min-height:0}
+
+/* ---------- account + Klaar om te rijden ---------- */
+.ldot[data-s=ok]{background:var(--ok);box-shadow:0 0 0 3px rgba(143,203,124,.16)}
+.ldot[data-s=warn]{background:var(--warn)}
+.rc-ic{display:flex;gap:2px;margin:-6px -8px 0 0;flex:none}
+.rc-ic .fav{margin:0}
+.rdy{color:var(--dim)}
+.rdy.on{color:var(--acc)}
+.ready:empty{display:none}
+.ready{margin:0 0 22px}
+.rdy-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:0 0 10px}
+.rdy-h h2{font-size:20px}
+.rdy-row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(220px,260px);gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:6px}
+.rk{scroll-snap-align:start;background:var(--s1);border:1px solid var(--line);border-radius:var(--r3);overflow:hidden;display:flex;flex-direction:column;cursor:pointer;min-width:0}
+.rk .rc-vis{aspect-ratio:2/1}
+.rk-b{padding:10px 12px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.rk-b h3{font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rk .rc-act{margin-top:6px;justify-content:space-between}
