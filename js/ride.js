@@ -9,6 +9,8 @@ let ccKey = '', ccSvgT = 0, ccTop = 0, viewChosen = false;
 RR.rideState = () => ride && ride.mode === 'route' ? {ride, lastTick} : null;
 const powBuf = [];
 const fig = $('fig'), profHome = $('profHome'), mapEl = $('map'), mapHome = $('mapHome');
+const say = (t, urgent) => { if (RR.coach) RR.coach.say(t, urgent); }, C = () => RR.coach;
+let pending = null, pendingT = 0;                      // onderbroken rit die verder gaat zodra de trainer verbonden is
 const lbl = (id, t) => { $(id).querySelector('span').textContent = t; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
@@ -49,11 +51,17 @@ RR.on('devices', () => { if (document.body.dataset.view === 'free') renderFree()
 /* =====================================================================
  * Starten
  * ===================================================================== */
-function start(o) {
+function start(o, saved) {
   if (ride) return;
-  if (!T().connected()) { RR.openSettings('dev'); RR.toast('Verbind eerst je trainer, of kies de simulator.'); return; }
+  if (!T().connected()) {
+    if (saved) { pending = saved; pendingT = Date.now(); RR.openSettings('dev'); RR.toast('Verbind je trainer of kies de simulator: daarna gaat je rit meteen verder.'); }
+    else { RR.openSettings('dev'); RR.toast('Verbind eerst je trainer, of kies de simulator.'); }
+    return;
+  }
+  pending = null;
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { audio = null; }
-  const ftp = S().ftp;
+  if (C()) C().unlock();
+  const ftp = saved && saved.live.ftp || S().ftp;
   ride = {
     mode: o.mode, startT: Date.now(), m: 0, v: 0, elapsed: 0, rec: [], up: 0, lastEle: null, kj: 0,
     pSum: 0, pN: 0, pMax: 0, hrSum: 0, hrN: 0, cadSum: 0, cadN: 0, lastRec: -1,
@@ -69,6 +77,15 @@ function start(o) {
     ride.title = o.wo.name; ride.wo = o.wo; ride.fl = Wk.flat(o.wo); ride.dur = Wk.duration(o.wo);
   } else {
     ride.title = 'Vrij rijden'; ride.ctl = o.ctl; ride.val = o.val;
+  }
+  if (saved) {                                         // onderbroken rit: verder vanaf waar je was
+    RESUME.forEach(k => { if (saved[k] !== undefined) ride[k] = saved[k]; });
+    RESUME_LIVE.forEach(k => { if (saved.live[k] !== undefined) ride[k] = saved.live[k]; });
+    ride.resumed = true;
+    if (o.mode === 'route') { ride.m = Math.min(ride.m, ride.len - 1); ride.curG = RR.posAt(ride.A, ride.pts, ride.m).g; }
+  } else if (o.mode === 'route') {
+    // route apart bewaren, zodat de rit ook na een crash verder kan (ook als de route nog niet bewaard was)
+    RR.db.put('kv', 'resumeroute', {key: Rt.W.item.key || '', name: Rt.name, pts: Rt.pts, segs: Rt.W.segs || null}).catch(() => {});
   }
   document.body.classList.add('riding', 'counting');
   document.body.dataset.mode = o.mode;
@@ -183,7 +200,17 @@ function renderDev() {
   $('lHrDot').dataset.s = st.hrBpm ? 'ready' : 'connecting';
   $('connWarn').hidden = !ride || st.status !== 'lost';
 }
-RR.on('trainer', () => { if (ride) { renderDev(); renderSim(); } });
+let trSt = '';
+RR.on('trainer', () => {
+  const s = T().st.status;
+  if (ride && !ride.finished && s !== trSt) {
+    if (s === 'lost') say('Verbinding met de trainer verloren.', true);
+    else if (s === 'ready' && trSt === 'lost') say('Trainer weer verbonden.');
+  }
+  trSt = s;
+  if (ride) { renderDev(); renderSim(); }
+  else if (pending && T().connected() && Date.now() - pendingT < 5 * 60e3) { const o = pending; pending = null; setTimeout(() => { if ($('setdlg').open) $('setdlg').close(); resume(o); }, 400); }
+});
 $('adjMinus').onclick = () => adj(-1);
 $('adjPlus').onclick = () => adj(1);
 function adj(d) {
@@ -232,7 +259,13 @@ function tick() {
     const before = Math.ceil(ride.cd);
     ride.cd -= dt;
     const n = Math.ceil(ride.cd);
-    if (ride.cd <= 0) { document.body.classList.remove('counting'); $('count').hidden = true; beep(1046, .25); if (ride.mode === 'workout') onInterval(curSeg()); }
+    if (ride.cd <= 0) {
+      document.body.classList.remove('counting'); $('count').hidden = true; beep(1046, .25);
+      if (ride.resumed) say(`Verder met ${ride.title}.`);
+      if (ride.mode === 'workout') onInterval(curSeg());
+      else if (ride.mode === 'route' && !ride.resumed) say(`Vertrek. ${C() ? C().dist(ride.len) : ''} te gaan.`);
+      else if (!ride.resumed) say('Vertrek.');
+    }
     else if (n !== before) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; beep(660); }
   } else if (!ride.paused && !ride.finished) {
     const q = RR.phys.params(S()), g = physGrade();
@@ -245,13 +278,16 @@ function tick() {
       if (ride.lastEle != null && np.ele > ride.lastEle) ride.up += np.ele - ride.lastEle;
       ride.lastEle = np.ele;
       segTiming(ride.m - dm, ride.m);
+      routeCues(ride.m - dm, ride.m);
     } else if (g > 0) ride.up += dm * g / 100;
     if (ride.mode === 'workout') {
       const s = curSeg();
       if (s.i !== ride.segIdx) onInterval(s);
       const left = s.t0 + s.d - ride.elapsed, nb = Math.ceil(left);
       if (nb <= 3 && nb >= 1 && ride.fl[s.i + 1] && ride.lastBeep !== s.i * 10 + nb) { ride.lastBeep = s.i * 10 + nb; beep(740, .09); }
+      workoutCues(s, left + dt, left);
     }
+    if (ride.mode === 'free') { const a = Math.floor((ride.elapsed - dt) / 600), b = Math.floor(ride.elapsed / 600); if (b > a && b > 0) say(`${b * 10} minuten. Gemiddeld ${Math.round(ride.pSum / Math.max(1, ride.pN))} watt.`); }
     const sec = Math.floor(ride.elapsed);
     if (sec > ride.lastRec) { ride.lastRec = sec; record(P); }
     control(false, dt);
@@ -274,6 +310,7 @@ function segTiming(m0, m1) {
       ride.segRes.push({name: RR.segName(k), len: k.len, avg: k.avg, t, w, kmh: k.len / Math.max(1, t) * 3.6});
       delete ride.segOn[i];
       RR.toast(`${RR.segName(k)}: ${RR.fmtTime(t)} · ${w} W · ${RR.n1(k.len / Math.max(1, t) * 3.6)} km/u`);
+      if (C()) say(`${RR.segName(k)} erop. Tijd ${C().dur(t)}. Gemiddeld ${w} watt.`);
     }
   });
 }
@@ -287,10 +324,43 @@ function record(P) {
   if (hr) { ride.hrSum += hr; ride.hrN++; }
   if (cad) { ride.cadSum += cad; ride.cadN++; }
 }
+/* ---------- gesproken coach ---------- */
+const crossed = (a, b, x) => a < x && b >= x;          // afstand of tijd ging net over x
+const once = key => { ride.said = ride.said || {}; if (ride.said[key]) return false; ride.said[key] = 1; return true; };
+function target(s, into) {
+  if (s.type === 'grade') return `op ${C().pct(s.g)} helling`;
+  if (s.type === 'free') return 'vrij rijden';
+  const a = Math.round(Wk.watts(s, into, ride.ftp, ride.scale)), b = Math.round(Wk.watts(s, s.d, ride.ftp, ride.scale));
+  return Wk.TYPES[s.type].ramp && Math.abs(b - a) >= 10 ? `van ${a} naar ${b} watt` : `${a} watt`;
+}
+function intervalText(s, left) {
+  if (s.d < 60) return `${s.name}. ${target(s, s.d - left)}.`;                       // korte blokken: kort houden
+  return `${s.name}. ${C().dur(left)}, ${target(s, s.d - left)}.` + (s.cad ? ` Cadans ${s.cad[0]} tot ${s.cad[1]}.` : '');
+}
+function workoutCues(s, l0, l1) {
+  if (!C() || l1 <= 0) return;
+  const nx = ride.fl[s.i + 1];
+  if (s.d >= 600 && crossed(-l0, -l1, -s.d / 2) && once(s.i + 'h')) say('Halfweg dit blok.');
+  if (s.d >= 240 && crossed(-l0, -l1, -60) && once(s.i + 'm')) say('Nog één minuut.');
+  if (nx && s.d >= 60 && crossed(-l0, -l1, -10) && once(s.i + 't')) say(`Nog tien seconden. Daarna ${nx.name}, ${target(nx, 0)}.`);
+}
+function routeCues(m0, m1) {
+  if (!C() || m1 <= m0) return;
+  const len = ride.len;
+  ride.climbs.forEach((k, i) => {
+    const how = Math.abs(k.avg) >= 1 ? ` ${C().dist(k.len)} aan ${C().pct(k.avg)}.` : ` ${C().dist(k.len)}.`;
+    if (k.a >= 600 && crossed(m0, m1, k.a - 500) && once('c' + i)) say(`Over 500 meter: ${RR.segName(k)}.${how}`);
+    if (crossed(m0, m1, k.a) && once('s' + i)) say(`${RR.segName(k)} begint.${how}` + (k.max >= 3 && Math.abs(k.avg) >= 1 ? ` Maximaal ${C().pct(k.max)}.` : ''));
+    if (k.len >= 1000 && crossed(m0, m1, (k.a + k.b) / 2) && once('h' + i)) say(`Halfweg. Nog ${C().dist(k.b - (k.a + k.b) / 2)}.`);
+  });
+  if (len > 7000) { const a = Math.floor(m0 / 5000), b = Math.floor(m1 / 5000); if (b > a && len - m1 > 1500) say(`${b * 5} kilometer gereden. Nog ${C().dist(len - m1)}.`); }
+  if (len > 3000 && crossed(m0, m1, len - 1000) && once('lk')) say('Nog één kilometer.');
+}
 function onInterval(s) {
   ride.segIdx = s.i;
   if (ride.cd > 0) return;
   beep(988, .22);
+  if (C()) say(intervalText(s, s.t0 + s.d - ride.elapsed), true);
   const tg = s.type === 'grade' ? RR.pct(s.g) + ' helling' : s.type === 'free' ? 'vrij rijden' : Math.round(Wk.watts(s, 0, ride.ftp, ride.scale)) + ' W';
   showMsg(`<p class="eyebrow">${s.rep ? 'Herhaling ' + s.rep.k + ' van ' + s.rep.n : 'Interval ' + (s.i + 1) + ' van ' + ride.fl.length}</p><h3>${RR.esc(s.name)}</h3>` +
     `<p>${RR.fmtTime(s.d)} · ${tg}${s.cad ? ' · ' + s.cad[0] + '–' + s.cad[1] + ' rpm' : ''}</p>${s.note ? `<p class="note">${RR.esc(s.note)}</p>` : ''}`, 6000);
@@ -545,6 +615,7 @@ RR.on('settings', () => { if (ride) { renderAdj(); applyMetrics(); if (view === 
 /* ---------- scherm aan houden ---------- */
 async function lockScreen() { try { if (navigator.wakeLock) wake = await navigator.wakeLock.request('screen'); } catch (e) { wake = null; } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ride && !ride.finished) lockScreen(); else if (ride) storeRide(); });
+addEventListener('pagehide', () => { if (ride && !ride.finished) storeRide(); });
 addEventListener('beforeunload', e => { if (ride && !ride.finished) { storeRide(); e.preventDefault(); e.returnValue = ''; } });
 
 /* =====================================================================
@@ -595,6 +666,7 @@ function finish(complete) {
   try { if (wake) wake.release(); } catch (e) {}
   wake = null;
   beep(complete ? 1046 : 520, .3, complete ? 2 : 1);
+  if (complete) say(ride.mode === 'workout' ? 'Workout voltooid. Goed gedaan!' : 'Finish! Goed gedaan!', true);
   done = snapshot();
   showDone(done, complete);
 }
@@ -617,7 +689,7 @@ function fileName(r) {
 }
 async function exportRide(r) {
   const ok = await RR.saveFile(fileName(r), RR.toTCX(r), 'application/vnd.garmin.tcx+xml');
-  if (ok) { r.exported = true; try { await RR.db.put('kv', 'lastride', r); } catch (e) {} showRecover(); }
+  if (ok) { r.exported = true; try { if (!ride) await RR.db.put('kv', 'lastride', r); } catch (e) {} showRecover(); }
 }
 $('doneSave').onclick = () => { if (done) exportRide(done); };
 $('doneClose').onclick = () => $('donedlg').close();
@@ -642,23 +714,50 @@ $('donedlg').addEventListener('close', () => {
 });
 
 /* ---------- laatste rit bewaren (ook als de app onverwacht sluit) ---------- */
+const RESUME = ['startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec', 'segRes'];
+const RESUME_LIVE = ['v', 'lastEle', 'hrSum', 'hrN', 'cadSum', 'cadN', 'lastRec', 'scale', 'segOn', 'said', 'ftp'];
 function snapshot() {
-  const keep = ['mode', 'title', 'startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec', 'segRes'];
+  const keep = ['mode', 'title'].concat(RESUME);
   const o = {}; keep.forEach(k => { o[k] = ride[k]; });
+  if (!ride.finished) {                                 // genoeg om de rit na een crash te hervatten
+    o.live = {savedAt: Date.now(), wo: ride.wo, ctl: ride.ctl, val: ride.val};
+    RESUME_LIVE.forEach(k => { o.live[k] = ride[k]; });
+  }
   return o;
+}
+const resumable = o => !!(o && o.live && Array.isArray(o.rec) && o.rec.length >= 5 && Date.now() - o.live.savedAt < 24 * 3600e3);
+async function resume(o) {
+  if (ride || !resumable(o)) return;
+  const opt = {mode: o.mode};
+  if (o.mode === 'route') {
+    const r = await RR.db.get('kv', 'resumeroute');
+    if (!r || !Array.isArray(r.pts) || r.pts.length < 2) { RR.toast('De route van deze rit is niet meer beschikbaar. Je kan de rit nog exporteren.'); return; }
+    Rt.useTemp(r);
+  } else if (o.mode === 'workout') { if (!o.live.wo) return; opt.wo = o.live.wo; }
+  else { opt.ctl = o.live.ctl; opt.val = o.live.val; }
+  start(opt, o);
 }
 function storeRide() {
   if (!ride || !ride.rec.length) return;
   RR.db.put('kv', 'lastride', snapshot()).catch(e => console.warn('Rit bewaren mislukt', e));
 }
-async function showRecover() {
+async function showRecover(boot) {
+  if (ride) return;
   const o = await RR.db.get('kv', 'lastride');
-  const show = !!(o && Array.isArray(o.rec) && o.rec.length > 10 && !o.exported);
+  const can = resumable(o);
+  const show = can || !!(o && Array.isArray(o.rec) && o.rec.length > 10 && !o.exported);
   $('recover').hidden = !show;
   if (!show) return;
   const d = new Date(o.startT);
+  $('recoverTitle').textContent = can ? 'Je rit werd onderbroken.' : 'Je laatste rit is nog niet geëxporteerd.';
   $('recoverInfo').textContent = ` ${o.title || 'Rit'} · ${d.toLocaleDateString('nl-BE')} ${d.toLocaleTimeString('nl-BE', {hour: '2-digit', minute: '2-digit'})} · ${RR.fmtTime(o.elapsed)} · ${RR.km(o.m)}`;
   $('recoverDl').onclick = () => exportRide(o);
+  $('recoverGo').hidden = !can;
+  $('recoverGo').onclick = () => { if (C()) C().unlock(); resume(o); };
+  if (can && boot === true) {
+    const ok = await RR.confirm(`Je rit "${o.title || 'Rit'}" werd onderbroken na ${RR.fmtTime(o.elapsed)} en ${RR.km(o.m)}. Wil je verder rijden waar je was?`, 'Verder rijden');
+    if (ok) { if (C()) C().unlock(); resume(o); }
+  }
 }
 $('recoverDel').onclick = async () => {
   if (!await RR.confirm('Deze rit wissen zonder te exporteren?', 'Wissen', true)) return;
@@ -666,6 +765,6 @@ $('recoverDel').onclick = async () => {
 };
 
 RR.ride = {start, get active() { return !!ride; }};
-RR.onBoot(showRecover);
+RR.onBoot(() => showRecover(true));
 RR.boot();
 })();

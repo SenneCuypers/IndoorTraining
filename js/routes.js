@@ -712,7 +712,13 @@ RR.routes = {
   setCompact: on => { compact = !!on; PAD = on ? PAD_C : PAD_N; drawProfile(); },
   setRider: m => { riderM = m; if (m == null) rider.remove(); drawProfile(); },
   clearSel: () => { sel = null; pick = null; hoverM = null; tip.hidden = true; hoverDot.remove(); if (W) drawMap(false); },
-  touch, prepare
+  touch, prepare,
+  /* route van een onderbroken rit terugzetten (los van de bibliotheek) */
+  useTemp: r => {
+    const segs = r.segs || null;
+    W = {item: {key: r.key || '', name: r.name, pts: r.pts, segs, kind: 'temp'}, name: r.name, hist: [], fut: [], saved: r.pts, segs, savedSegs: segs};
+    setW(r.pts, segs); sel = null; pick = null; drawMap(true);
+  }
 };
 
 RR.onBoot(async () => {

@@ -89,8 +89,8 @@
         </div>
       </div>
       <div id="recover" class="banner" hidden>
-        <div><b>Je laatste rit is nog niet geëxporteerd.</b><span id="recoverInfo"></span></div>
-        <div class="row"><button id="recoverDl" class="btn primary small"><svg><use href="#i-dl"/></svg><span>Exporteer TCX</span></button><button id="recoverDel" class="btn ghost small">Wissen</button></div>
+        <div><b id="recoverTitle">Je laatste rit is nog niet geëxporteerd.</b><span id="recoverInfo"></span></div>
+        <div class="row"><button id="recoverGo" class="btn primary small" hidden><svg><use href="#i-play"/></svg><span>Verder rijden</span></button><button id="recoverDl" class="btn small"><svg><use href="#i-dl"/></svg><span>Exporteer TCX</span></button><button id="recoverDel" class="btn ghost small">Wissen</button></div>
       </div>
       <section id="ready" class="ready" aria-label="Klaar om te rijden"></section>
       <div id="featured"></div>
@@ -397,6 +397,8 @@
           <select id="set-worldQ"><option value="">Automatisch</option><option value="licht">Licht</option><option value="gebalanceerd">Gebalanceerd</option><option value="hoog">Hoog (test)</option></select>
           <label for="set-sound">Geluidssignalen</label>
           <select id="set-sound"><option value="1">Aan</option><option value="0">Uit</option></select>
+          <label for="set-voice">Gesproken coach</label>
+          <select id="set-voice"><option value="1">Aan</option><option value="0">Uit</option></select>
         </div>
         <h4>Cijfers tijdens het rijden</h4>
         <div class="checks" id="metricChecks">
@@ -430,6 +432,7 @@
 <script src="js/routes.js?v=54e947d9"></script>
 <script src="js/sync.js?v=157c1c27"></script>
 <script src="js/workouts.js?v=94df6fc9"></script>
+<script src="js/coach.js"></script>
 <script src="js/ride.js?v=32ec0856"></script>
 <script src="js/ride3d.js?v=618a6a41"></script>
 </body>
