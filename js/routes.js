@@ -713,6 +713,13 @@ RR.routes = {
   setRider: m => { riderM = m; if (m == null) rider.remove(); drawProfile(); },
   clearSel: () => { sel = null; pick = null; hoverM = null; tip.hidden = true; hoverDot.remove(); if (W) drawMap(false); },
   touch, prepare,
+  /* route met dezelfde punten zoeken in de bibliotheek (voor "opnieuw rijden") */
+  findBySig: (sig, key) => {
+    if (!sig) return null;
+    const k = key && byKey(key); if (k && k.pts && RR.routeSig(k.pts) === sig) return key;
+    for (const it of items) { if (!it.pts) continue; if (it._sigOf !== it.pts) { it._sig = RR.routeSig(it.pts); it._sigOf = it.pts; } if (it._sig === sig) return it.key; }
+    return null;
+  },
   /* route van een onderbroken rit terugzetten (los van de bibliotheek) */
   useTemp: r => {
     const segs = r.segs || null;

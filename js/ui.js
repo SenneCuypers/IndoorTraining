@@ -5,7 +5,7 @@ RR.$ = $;
 
 /* ---------- instellingen ---------- */
 const SKEY = 'rollenroutes.settings.v1';
-const DEF = {name: '', rider: 75, bike: 9, ftp: 250, hrmax: 190, difficulty: 50, maxgrade: 15, smooth: '1', descent: '1', wind: 0,
+const DEF = {ghost: '1', name: '', rider: 75, bike: 9, ftp: 250, hrmax: 190, difficulty: 50, maxgrade: 15, smooth: '1', descent: '1', wind: 0,
   crr: 0.004, cda: 0.32, eff: 97, proto: 'auto', mapStyle: 'dark', sound: '1', voice: '1', world3d: 'v2', worldQ: '',
   metrics: {cad: true, hr: true, spd: true, time: true, dist: true}, driveFolder: '', driveKey: '', libView: 'grid', favs: [], recent: {}};
 const LIM = {rider: [30, 200], bike: [4, 30], ftp: [80, 600], hrmax: [120, 230], difficulty: [0, 100], maxgrade: [5, 25], wind: [-30, 40],
@@ -52,7 +52,7 @@ const probe = $('probe');
 RR.col = v => { probe.style.color = `var(${v})`; return getComputedStyle(probe).color; };
 
 /* ---------- navigatie (via #adres, zodat de terugknop werkt) ---------- */
-const TABS = {routes: 'routes', studio: 'routes', workouts: 'workouts', wstudio: 'workouts', free: 'free'};
+const TABS = {routes: 'routes', studio: 'routes', workouts: 'workouts', wstudio: 'workouts', free: 'free', history: 'history', rit: 'history'};
 let curHash = '', guard = null, skip = false;
 RR.setGuard = fn => { guard = fn; };
 RR.go = h => { if (location.hash === '#' + h) route(); else location.hash = h; };
@@ -60,6 +60,7 @@ function parse(h) {
   h = decodeURIComponent((h || '').replace(/^#/, ''));
   if (h.startsWith('route/')) return {v: 'studio', arg: h.slice(6)};
   if (h.startsWith('workout/')) return {v: 'wstudio', arg: h.slice(8)};
+  if (h.startsWith('rit/')) return {v: 'rit', arg: h.slice(4)};
   return {v: TABS[h] ? h : 'routes', arg: null};
 }
 async function route() {
@@ -81,7 +82,7 @@ addEventListener('hashchange', route);
 
 /* ---------- instellingenvenster ---------- */
 const setdlg = $('setdlg');
-const FIELDS = ['name', 'rider', 'bike', 'ftp', 'hrmax', 'difficulty', 'maxgrade', 'smooth', 'descent', 'wind', 'crr', 'cda', 'eff', 'proto', 'mapStyle', 'sound', 'voice', 'world3d', 'worldQ', 'driveFolder', 'driveKey'];
+const FIELDS = ['name', 'rider', 'bike', 'ftp', 'hrmax', 'difficulty', 'maxgrade', 'smooth', 'descent', 'wind', 'crr', 'cda', 'eff', 'proto', 'mapStyle', 'sound', 'voice', 'ghost', 'world3d', 'worldQ', 'driveFolder', 'driveKey'];
 function fillSettings() {
   for (const k of FIELDS) { const el = $('set-' + k); if (el && document.activeElement !== el) el.value = RR.settings[k]; }
   document.querySelectorAll('#metricChecks input').forEach(c => { c.checked = !!RR.settings.metrics[c.dataset.metric]; });

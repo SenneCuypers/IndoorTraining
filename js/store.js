@@ -1,8 +1,8 @@
 /* Rollenroutes – opslag in de browser (IndexedDB, met terugval op geheugen + localStorage)
- * stores: routes (eigen routes), cache (verwerkte Drive-bestanden), workouts (eigen workouts), kv (losse waarden) */
+ * stores: routes (eigen routes), cache (verwerkte Drive-bestanden), workouts (eigen workouts), kv (losse waarden), rides (geschiedenis) */
 (() => {
 const RR = window.RR;
-const NAME = 'rollenroutes', VER = 1, STORES = ['routes', 'cache', 'workouts', 'kv'];
+const NAME = 'rollenroutes', VER = 2, STORES = ['routes', 'cache', 'workouts', 'kv', 'rides'];
 const mem = {}; STORES.forEach(s => { mem[s] = new Map(); });
 let db = null;
 
@@ -35,6 +35,7 @@ RR.db = {
       return ks.map((k, i) => [k, vs[i]]);
     } catch (e) { return [...mem[s].entries()]; }
   },
+  async keys(s) { if (!db) return [...mem[s].keys()]; try { return await tx(s, 'readonly', st => st.getAllKeys()); } catch (e) { return [...mem[s].keys()]; } },
   async clear(s) { mem[s].clear(); if (db) { try { await tx(s, 'readwrite', st => st.clear()); } catch (e) {} } },
   persistent: () => !!db
 };

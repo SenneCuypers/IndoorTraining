@@ -71,6 +71,7 @@
     <a href="#routes" data-tab="routes">Routes</a>
     <a href="#workouts" data-tab="workouts">Workouts</a>
     <a href="#free" data-tab="free">Vrij rijden</a>
+    <a href="#history" data-tab="history">Geschiedenis</a>
   </nav>
   <div class="hright">
     <button id="devBtn" class="devpill" data-s="idle" title="Toestellen"><i></i><span id="devLabel">Geen trainer</span></button>
@@ -215,6 +216,44 @@
     </div>
   </section>
 
+  <!-- ============ GESCHIEDENIS ============ -->
+  <section class="view" id="v-history">
+    <div class="page">
+      <div class="phead"><div><p class="eyebrow">Geschiedenis</p><h1>Je ritten</h1></div></div>
+      <div id="hSum"></div>
+      <div class="toolbar"><div class="chips" id="hFilter"></div></div>
+      <div id="hList" class="hlist"></div>
+    </div>
+  </section>
+  <section class="view" id="v-rit">
+    <div class="page">
+      <div class="phead">
+        <div><button id="rdBack" class="linkbtn rdback"><svg><use href="#i-back"/></svg>Geschiedenis</button><p class="eyebrow" id="rdSub"></p><h1 id="rdTitle"></h1></div>
+        <div class="pactions">
+          <button id="rdAgain" class="btn primary"><svg><use href="#i-play"/></svg><span>Opnieuw rijden</span></button>
+          <button id="rdMore" class="iconbtn" aria-label="Meer" title="Meer"><svg><use href="#i-more"/></svg></button>
+        </div>
+      </div>
+      <div class="rdgrid">
+        <div class="rdmain">
+          <svg id="rdChart" class="donechart rdchart" role="img" aria-label="Vermogen, hartslag en hoogte tijdens de rit"></svg>
+          <p class="rdlegend"><i class="l-pow"></i>vermogen <i class="l-hr"></i>hartslag <i class="l-ele"></i>hoogte <i class="l-ftp"></i>FTP</p>
+          <dl class="stats rdstats" id="rdStats"></dl>
+          <div id="rdFb"></div>
+          <div class="donesegs" id="rdSegs" hidden></div>
+        </div>
+        <aside class="rdside">
+          <h4>Hoe voelde het?</h4>
+          <div class="chips feel" id="rdFeel"></div>
+          <textarea id="rdNote" class="rdnote" rows="3" placeholder="Notitie, bv. benen zwaar, slecht geslapen…"></textarea>
+          <h4>Beste vermogens</h4><div id="rdBest"></div>
+          <h4>Vermogenszones</h4><div id="rdZp"></div>
+          <h4>Hartslagzones</h4><div id="rdZh"></div>
+        </aside>
+      </div>
+    </div>
+  </section>
+
   <!-- ============ VRIJ RIJDEN ============ -->
   <section class="view" id="v-free">
     <div class="page narrow">
@@ -251,6 +290,7 @@
     <button id="followBtn" class="btn small float" hidden>Volg mij</button>
     <p class="lwarn" id="connWarn" hidden>Verbinding met de trainer verloren – opnieuw verbinden…</p>
     <p class="lwarn calm" id="pausedTag" hidden>Gepauzeerd</p>
+    <p class="ghosttag" id="ghostTag" hidden></p>
     <div id="count" hidden><b id="countN">3</b></div>
   </div>
   <div class="lpanel" id="lPanel">
@@ -284,11 +324,12 @@
   <svg id="doneChart" class="donechart" role="img" aria-label="Vermogen tijdens de rit"></svg>
   <dl class="stats big" id="doneStats"></dl>
   <div class="donesegs" id="doneSegs" hidden></div>
+  <div class="donefb" id="doneFb" hidden></div>
   <div class="col">
     <button id="doneSave" class="btn primary wide lg"><svg><use href="#i-dl"/></svg><span>Exporteer activiteit als TCX</span></button>
     <button id="doneClose" class="btn ghost wide">Sluiten</button>
   </div>
-  <p class="hint">Upload het bestand in Strava (zet het type op "Virtuele rit") of in Garmin Connect via Importeren. De rit blijft bewaard tot je een nieuwe start.</p>
+  <p class="hint">Upload het bestand in Strava (zet het type op "Virtuele rit") of in Garmin Connect via Importeren. Je rit staat ook in je geschiedenis.</p>
 </dialog>
 
 <!-- ============ INSTELLINGEN ============ -->
@@ -399,6 +440,8 @@
           <select id="set-sound"><option value="1">Aan</option><option value="0">Uit</option></select>
           <label for="set-voice">Gesproken coach</label>
           <select id="set-voice"><option value="1">Aan</option><option value="0">Uit</option></select>
+          <label for="set-ghost">Spookrenner op routes</label>
+          <select id="set-ghost"><option value="1">Je beste rit op die route</option><option value="0">Uit</option></select>
         </div>
         <h4>Cijfers tijdens het rijden</h4>
         <div class="checks" id="metricChecks">
@@ -432,6 +475,7 @@
 <script src="js/routes.js?v=54cd58cd"></script>
 <script src="js/sync.js?v=157c1c27"></script>
 <script src="js/workouts.js?v=94df6fc9"></script>
+<script src="js/history.js"></script>
 <script src="js/coach.js?v=a0565e52"></script>
 <script src="js/ride.js?v=cd1d42ca"></script>
 <script src="js/ride3d.js?v=618a6a41"></script>

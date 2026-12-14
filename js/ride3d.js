@@ -48,7 +48,8 @@ function frame(now) {
   const r = st.ride, moving = !r.paused && !r.finished && r.cd <= 0;
   const m = Math.min(r.len, r.m + (moving ? r.v * Math.min(.35, (now - st.lastTick) / 1000) : 0));
   const pos = RR.posAt(r.A, r.pts, m), cad = RR.trainer.cadence();
-  world.update({m, speed: moving ? r.v : 0, cadence: moving && cad ? cad : 0, g: pos.g, ghostM: null, dt});
+  const ghostM = r.ghost && RR.ghostAt ? RR.ghostAt(r.ghost, r.elapsed + (moving ? Math.min(.35, (now - st.lastTick) / 1000) : 0)) : null;
+  world.update({m, speed: moving ? r.v : 0, cadence: moving && cad ? cad : 0, g: pos.g, ghostM, dt});
   // bescheiden fps-meter in de hoek (alleen zichtbaar met ?fps=1)
   fpsN++; if (!fpsT) fpsT = now;
   if (now - fpsT > 2000) { const fps = fpsN * 1000 / (now - fpsT); fpsN = 0; fpsT = now; if ($('w3dFps')) { const i = world.info(); $('w3dFps').textContent = `${Math.round(fps)} fps · ${Math.round(i.triangles / 1000)}k · ${i.calls} · ${i.quality || kind}`; } }

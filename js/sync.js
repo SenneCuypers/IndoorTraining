@@ -3,6 +3,7 @@
  * In je Drive komt een map "Velo" met:
  *   route-<id>.json   één bestand per eigen route (naam, punten, origineel)
  *   workout-<id>.json één bestand per eigen workout
+ *   ride-<id>.json    één bestand per rit uit je geschiedenis
  *   velo-account.json instellingen (FTP, gewicht, zones, trainer…, favorieten, klaarlijst) + gewiste routes
  * De app ziet alleen bestanden die ze zelf maakte (drive.file): de rest van je Drive blijft privé.
  *
@@ -29,7 +30,10 @@ const KINDS = [
     in: (id, r, mod) => { const o = {id, name: r.name || 'Route', pts: r.pts, created: r.created || Date.now(), mod}; if (r.orig) o.orig = r.orig; if (r.src) o.src = r.src; if (Array.isArray(r.segs)) o.segs = r.segs; return o; }},
   {kind: 'workout', store: 'workouts', file: 'workout-', del: 'w:', valid: w => Array.isArray(w.steps),
     out: (id, w, mod) => Object.assign({}, w, {id, mod}),
-    in: (id, w, mod) => { const o = Object.assign({}, w, {id, mod, builtin: false}); delete o.shared; return o; }}
+    in: (id, w, mod) => { const o = Object.assign({}, w, {id, mod, builtin: false}); delete o.shared; return o; }},
+  {kind: 'ride', store: 'rides', file: 'ride-', del: 'r:', valid: r => !!(r && r.cols && r.a), name: r => r.title || 'Rit',
+    out: (id, r, mod) => Object.assign({}, r, {id, mod}),
+    in: (id, r, mod) => Object.assign({}, r, {id, mod})}
 ];
 const loadS = () => { try { return JSON.parse(localStorage.getItem(SKEY)) || {}; } catch (e) { return {}; } };
 let S = Object.assign({deleted: {}}, loadS());
@@ -122,9 +126,9 @@ async function sync(manual) {
         const f = remote.get(id), del = S.deleted[dkey(id)];
         if (del && del >= lmod(r)) { await RR.db.del(K.store, id); changedLocal = true; if (f) await remove(f.id); remote.delete(id); continue; }
         const body = JSON.stringify(K.out(id, r, lmod(r)));
-        const meta = {name: K.file + id + '.json', mimeType: 'application/json', description: r.name, appProperties: {velo: K.kind, rid: id, mod: String(lmod(r))}};
+        const meta = {name: K.file + id + '.json', mimeType: 'application/json', description: K.name ? K.name(r) : r.name, appProperties: {velo: K.kind, rid: id, mod: String(lmod(r))}};
         if (!f) await create(Object.assign({parents: [dir]}, meta), body);
-        else if (lmod(r) > rmod(f)) await update(f.id, {description: r.name, appProperties: meta.appProperties}, body);
+        else if (lmod(r) > rmod(f)) await update(f.id, {description: meta.description, appProperties: meta.appProperties}, body);
         else if (rmod(f) > lmod(r)) { await getItem(K, f, id); changedLocal = true; }
         remote.delete(id);
       }
@@ -150,7 +154,7 @@ async function sync(manual) {
       else await create({name: 'velo-account.json', mimeType: 'application/json', parents: [dir]}, body);
     }
     S.last = Date.now(); S.pending = false; saveS();
-    if (changedLocal) { if (RR.lib && RR.lib.reload) await RR.lib.reload(); if (RR.wlib && RR.wlib.reload) await RR.wlib.reload(); }
+    if (changedLocal) { if (RR.lib && RR.lib.reload) await RR.lib.reload(); if (RR.wlib && RR.wlib.reload) await RR.wlib.reload(); if (RR.hist && RR.hist.reload) await RR.hist.reload(); }
     setState('ok');
     if (manual) RR.toast('Gesynchroniseerd met je Google Drive.');
   } catch (e) {
@@ -165,6 +169,7 @@ async function getItem(K, f, id) {
   const r = await download(f.id);
   if (!r || !K.valid(r)) return;
   await RR.db.put(K.store, id, K.in(id, r, +((f.appProperties || {}).mod) || r.mod || Date.now()));
+  if (K.kind === 'ride') RR.emit('ridesynced', id);
 }
 /* ander Google-account op dit toestel: routes van de vorige gebruiker niet zomaar meenemen */
 async function switchOwner(email) {
@@ -185,6 +190,8 @@ RR.on('settings', () => {
 RR.on('routesave', () => { if (RR.account.signedIn) later(); });
 RR.on('workoutsave', () => { if (RR.account.signedIn) later(); });
 RR.on('workoutdel', id => { S.deleted['w:' + id] = Date.now(); saveS(); if (RR.account.signedIn) later(); });
+RR.on('ridesave', () => { if (RR.account.signedIn) later(); });
+RR.on('ridedel', id => { S.deleted['r:' + id] = Date.now(); saveS(); if (RR.account.signedIn) later(); });
 RR.on('routedel', id => { S.deleted[id] = Date.now(); saveS(); if (RR.account.signedIn) later(); });
 RR.on('rideend', () => { if (RR.account.signedIn) later(1500); });
 addEventListener('online', () => { if (RR.account.signedIn) later(1000); });

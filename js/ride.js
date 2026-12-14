@@ -10,6 +10,11 @@ RR.rideState = () => ride && ride.mode === 'route' ? {ride, lastTick} : null;
 const powBuf = [];
 const fig = $('fig'), profHome = $('profHome'), mapEl = $('map'), mapHome = $('mapHome');
 const say = (t, urgent) => { if (RR.coach) RR.coach.say(t, urgent); }, C = () => RR.coach;
+/* spookrenner: afstand op tijd t (s) en tijd op afstand m (opname = 1 waarde per seconde) */
+const ghostAt = (g, t) => { const d = g.d, n = d.length; if (!n) return 0; if (t <= 0) return d[0]; if (t >= n - 1) return d[n - 1]; const i = Math.floor(t), f = t - i; return d[i] + (d[i + 1] - d[i]) * f; };
+const ghostTime = (g, m) => { const d = g.d; let lo = 0, hi = d.length - 1; if (hi < 1 || m > d[hi]) return null; while (lo < hi) { const md = (lo + hi) >> 1; if (d[md] < m) lo = md + 1; else hi = md; } if (!lo) return 0; return lo - 1 + (m - d[lo - 1]) / Math.max(1e-6, d[lo] - d[lo - 1]); };
+RR.ghostAt = ghostAt;
+let ghostDot = null;
 let pending = null, pendingT = 0;                      // onderbroken rit die verder gaat zodra de trainer verbonden is
 const lbl = (id, t) => { $(id).querySelector('span').textContent = t; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -83,7 +88,11 @@ function start(o, saved) {
     RESUME_LIVE.forEach(k => { if (saved.live[k] !== undefined) ride[k] = saved.live[k]; });
     ride.resumed = true;
     if (o.mode === 'route') { ride.m = Math.min(ride.m, ride.len - 1); ride.curG = RR.posAt(ride.A, ride.pts, ride.m).g; }
-  } else if (o.mode === 'route') {
+  }
+  if (o.mode === 'route' && !saved) { ride.sig = RR.routeSig(Rt.pts); ride.routeKey = Rt.W.item.key || ''; }
+  if (!saved) { const st0 = ride.startT; RR.db.get('kv', 'lastride').then(x => { if (x && x.live && RR.hist && x.startT !== st0) RR.hist.save(x, false); }).catch(() => {}); }
+  loadCompare(o, saved);
+  if (!saved && o.mode === 'route') {
     // route apart bewaren, zodat de rit ook na een crash verder kan (ook als de route nog niet bewaard was)
     RR.db.put('kv', 'resumeroute', {key: Rt.W.item.key || '', name: Rt.name, pts: Rt.pts, segs: Rt.W.segs || null}).catch(() => {});
   }
@@ -279,6 +288,7 @@ function tick() {
       ride.lastEle = np.ele;
       segTiming(ride.m - dm, ride.m);
       routeCues(ride.m - dm, ride.m);
+      ghostCues(dt);
     } else if (g > 0) ride.up += dm * g / 100;
     if (ride.mode === 'workout') {
       const s = curSeg();
@@ -324,6 +334,47 @@ function record(P) {
   if (hr) { ride.hrSum += hr; ride.hrN++; }
   if (cad) { ride.cadSum += cad; ride.cadN++; }
 }
+/* ---------- vergelijken met een vorige rit ---------- */
+function loadCompare(o, saved) {
+  if (!RR.hist) return;
+  const R0 = ride, L = saved ? saved.live : {}, self = 'r' + Math.round(ride.startT).toString(36);
+  if (o.mode === 'route') {
+    const want = o.ghost || L.ghostId || null;
+    Promise.resolve(want || (S().ghost !== '0' && ride.sig ? RR.hist.bestFor(ride.sig) : null))
+      .then(id => id && id !== self ? RR.hist.ghost(id) : null)
+      .then(g => { if (!g || ride !== R0) return; ride.ghost = g; ride.ghostId = g.id; ride.ghostLbl = want ? 'je rit van ' + new Date(g.startT).toLocaleDateString('nl-BE', {day: 'numeric', month: 'short'}) : 'je beste rit'; })
+      .catch(() => {});
+  } else if (o.mode === 'workout') {
+    Promise.resolve(o.prev || L.prevId || (ride.wo && ride.wo.id ? RR.hist.lastWorkout(ride.wo.id) : null))
+      .then(id => id && id !== self ? RR.hist.prevCurve(id) : null)
+      .then(p => { if (p && ride === R0) { ride.prevP = p.p; ride.prevId = p.id; drawChart(); } })
+      .catch(() => {});
+  }
+}
+const gapTxt = s => { s = Math.abs(s); return s < 60 ? Math.round(s) + ' s' : RR.fmtTime(s); };
+function ghostLead() { if (!ride.ghost) return null; const t = ghostTime(ride.ghost, ride.m); return t == null ? null : t - ride.elapsed; }
+function ghostView(R) {
+  const tag = $('ghostTag');
+  if (!ride.ghost) { tag.hidden = true; return; }
+  const gm = Math.min(R.len, ghostAt(ride.ghost, ride.elapsed)), gp = RR.posAt(R, ride.pts, gm);
+  if (!ghostDot) ghostDot = L.circleMarker([gp.lat, gp.lon], {radius: 7, color: '#bfe9ff', weight: 2, fillColor: '#bfe9ff', fillOpacity: .45, interactive: false}).addTo(Rt.map);
+  else ghostDot.setLatLng([gp.lat, gp.lon]);
+  const lead = ride.cd > 0 ? null : ghostLead();
+  tag.hidden = lead == null;
+  if (lead == null) return;
+  tag.dataset.s = lead > .5 ? 'voor' : lead < -.5 ? 'achter' : '';
+  tag.innerHTML = `<b>${Math.abs(lead) <= .5 ? 'gelijk' : (lead > 0 ? '▲ ' : '▼ ') + gapTxt(lead) + (lead > 0 ? ' voor' : ' achter')}</b><span>op ${RR.esc(ride.ghostLbl || 'je vorige rit')}</span>`;
+}
+function ghostCues(dt) {
+  if (!C() || !ride.ghost) return;
+  const lead = ghostLead(); if (lead == null) return;
+  const sgn = lead > 3 ? 1 : lead < -3 ? -1 : 0;
+  if (sgn && ride.ghostSgn && sgn !== ride.ghostSgn) say(sgn > 0 ? `Je gaat ${ride.ghostLbl || 'je vorige rit'} voorbij.` : `${ride.ghostLbl === 'je beste rit' ? 'Je beste rit' : 'Je vorige rit'} gaat je voorbij.`);
+  if (sgn) ride.ghostSgn = sgn;
+  const a = Math.floor((ride.elapsed - dt) / 180), b = Math.floor(ride.elapsed / 180);
+  if (b > a && b > 0 && Math.abs(lead) >= 2) say(`Je ligt ${C().dur(Math.abs(lead))} ${lead > 0 ? 'voor' : 'achter'} op ${ride.ghostLbl || 'je vorige rit'}.`);
+}
+
 /* ---------- gesproken coach ---------- */
 const crossed = (a, b, x) => a < x && b >= x;          // afstand of tijd ging net over x
 const once = key => { ride.said = ride.said || {}; if (ride.said[key]) return false; ride.said[key] = 1; return true; };
@@ -446,6 +497,7 @@ function render(now) {
     if (hudH && Math.abs(hudH - ccTop) > 1) { ccTop = hudH; $('live').style.setProperty('--hudH', hudH + 'px'); $('cCard').style.top = hudH + 10 + 'px'; if (view === 'prof') setTimeout(() => Rt.drawProfile(), 0); }
     climbCard(pos, now);
     Rt.rider.setLatLng([pos.lat, pos.lon]);
+    ghostView(R);
     if (follow && now - lastPan > 1000 && view !== 'data' && view !== 'prof' && view !== '3d') { lastPan = now; Rt.map.panTo([pos.lat, pos.lon], {animate: true, duration: .6}); }
     Rt.setView(view === 'prof' ? [ride.m - 200, ride.m + 2000] : null);
     Rt.setRider(ride.m);
@@ -569,6 +621,13 @@ function drawChart() {
   } else if (ride.ctl === 'erg') {
     c.strokeStyle = acc; c.setLineDash([6, 5]); c.lineWidth = 1.5; c.beginPath(); c.moveTo(P.l, Y(ride.val)); c.lineTo(Wd - P.r, Y(ride.val)); c.stroke(); c.setLineDash([]);
   }
+  // vorige keer dezelfde workout: dunne lijn
+  if (ride.prevP && ride.mode === 'workout') {
+    const pp = ride.prevP, j1 = Math.min(pp.length - 1, Math.floor(t1)), stp = Math.max(1, Math.floor((j1 - t0) / w));
+    c.strokeStyle = 'rgba(191,233,255,.55)'; c.lineWidth = 1.3; c.beginPath();
+    for (let i = Math.max(0, Math.floor(t0)), first = true; i <= j1; i += stp) { let sm = 0, n = 0; for (let k = Math.max(0, i - 4); k <= i; k++) { sm += pp[k] || 0; n++; } first ? c.moveTo(X(i), Y(sm / n)) : c.lineTo(X(i), Y(sm / n)); first = false; }
+    c.stroke();
+  }
   // FTP-lijn
   c.strokeStyle = 'rgba(240,240,231,.35)'; c.setLineDash([2, 4]); c.beginPath(); c.moveTo(P.l, Y(ftp)); c.lineTo(Wd - P.r, Y(ftp)); c.stroke(); c.setLineDash([]);
   c.fillStyle = mute; c.textAlign = 'left'; c.textBaseline = 'bottom'; c.fillText('FTP', P.l + 4, Y(ftp) - 3);
@@ -669,6 +728,9 @@ function finish(complete) {
   if (complete) say(ride.mode === 'workout' ? 'Workout voltooid. Goed gedaan!' : 'Finish! Goed gedaan!', true);
   done = snapshot();
   showDone(done, complete);
+  $('doneFb').hidden = true;
+  if (RR.hist) RR.hist.save(Object.assign(snapshot(), {wo: ride.wo, ctl: ride.ctl, val: ride.val, ftp: ride.ftp}), complete)
+    .then(r => RR.hist.afterRide(r)).catch(e => console.warn('Rit bewaren in geschiedenis mislukt', e));
 }
 function showDone(r, complete) {
   $('doneTitle').textContent = complete ? (r.mode === 'workout' ? 'Workout voltooid' : 'Finish!') : 'Rit gestopt';
@@ -706,6 +768,7 @@ $('donedlg').addEventListener('close', () => {
   Rt.map.dragging.enable();
   Rt.setCompact(false);
   Rt.rider.remove(); Rt.setRider(null); Rt.setView(null);
+  if (ghostDot) { ghostDot.remove(); ghostDot = null; } $('ghostTag').hidden = true;
   Rt.setTiles(S().mapStyle);
   setTimeout(() => { Rt.map.invalidateSize(); Rt.refit(); Rt.drawProfile(); }, 60);
   T().setGrade(0);
@@ -714,8 +777,8 @@ $('donedlg').addEventListener('close', () => {
 });
 
 /* ---------- laatste rit bewaren (ook als de app onverwacht sluit) ---------- */
-const RESUME = ['startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec', 'segRes'];
-const RESUME_LIVE = ['v', 'lastEle', 'hrSum', 'hrN', 'cadSum', 'cadN', 'lastRec', 'scale', 'segOn', 'said', 'ftp'];
+const RESUME = ['startT', 'elapsed', 'm', 'up', 'kj', 'pSum', 'pN', 'pMax', 'rec', 'segRes', 'sig', 'routeKey'];
+const RESUME_LIVE = ['v', 'lastEle', 'hrSum', 'hrN', 'cadSum', 'cadN', 'lastRec', 'scale', 'segOn', 'said', 'ftp', 'ghostId', 'prevId'];
 function snapshot() {
   const keep = ['mode', 'title'].concat(RESUME);
   const o = {}; keep.forEach(k => { o[k] = ride[k]; });
@@ -764,7 +827,7 @@ $('recoverDel').onclick = async () => {
   await RR.db.del('kv', 'lastride'); showRecover();
 };
 
-RR.ride = {start, get active() { return !!ride; }};
+RR.ride = {start, get active() { return !!ride; }, get cur() { return ride; }};
 RR.onBoot(() => showRecover(true));
 RR.boot();
 })();
