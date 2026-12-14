@@ -27,7 +27,7 @@ async function ensure(r) {
       const mod = await import(want === 'v1' ? './world.js' : './world2.js');
       if (ride !== r) return null;
       const A = r.A, canvas = $('w3d');
-      world = mod.createWorld(canvas, {name: r.title, pts: r.pts, d: A.d, e: A.e, g: A.g, len: A.len, climbs: r.climbs, colorFor: RR.bandC}, {quality: quality()});
+      world = mod.createWorld(canvas, {name: r.title, pts: r.pts, d: A.d, e: A.e, g: A.g, len: A.len, climbs: r.climbs, colorFor: RR.bandC, surf: r.surf ? r.surf.runs : null}, {quality: quality()});
       world.setCamera(cam);
       $('w3dMsg').hidden = true;
       return world;

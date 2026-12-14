@@ -7,7 +7,7 @@ const SHOT = process.env.SHOTS || '.';
 (async () => {
   const b = await chromium.launch();
   const ctx = await b.newContext({viewport: {width: 1280, height: 800}});
-  await ctx.route(/(cartocdn|arcgisonline|opentopomap|gstatic|googleapis)/, r => r.abort());
+  await ctx.route(/(cartocdn|arcgisonline|opentopomap|gstatic|googleapis|overpass-api)/, r => r.abort());
   await ctx.addInitScript(() => {
     window.__said = [];
     Object.defineProperty(window, 'speechSynthesis', {value: {speak(u) { if (u.text.trim()) window.__said.push(u.text); }, cancel() {}, getVoices() { return []; }, addEventListener() {}}, configurable: true});

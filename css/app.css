@@ -235,6 +235,16 @@ input[type=range]{accent-color:var(--acc);height:auto;padding:0;border:0;backgro
 .climbs li{display:flex;gap:12px;align-items:center;padding:10px 4px;border-top:1px solid var(--line);cursor:pointer;border-radius:4px}
 .climbs li:first-child{border-top:0}
 .climbs li:hover{background:var(--s1)}
+.surfbar{display:flex;height:10px;border-radius:5px;overflow:hidden;gap:2px;margin:0 0 12px}
+.surfbar i{min-width:2px}
+.surflist{list-style:none;margin:0 0 10px;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:4px 16px;font-size:13px;color:var(--mute)}
+.surflist li{display:flex;align-items:center;gap:7px}
+.surflist i{width:10px;height:10px;border-radius:2px;flex:none}
+.surflist b{margin-left:auto;color:var(--ink);font:500 12px "Geist Mono",ui-monospace,monospace}
+.sectors .sw{width:8px;align-self:stretch;border-radius:3px;flex:none}
+.sectors .sw.side{background:repeating-linear-gradient(180deg,var(--mute) 0 3px,transparent 3px 6px)}
+.sectors .cm{display:flex;flex-direction:column;gap:2px;font-size:13.5px}
+.sectors small{color:var(--mute);font-size:12px}
 .climbs li.none{color:var(--mute);font-size:13px;cursor:default}
 .climbs li.none:hover{background:none}
 .cn{width:26px;height:26px;border-radius:6px;border:1.5px solid var(--c);color:var(--c);display:grid;place-items:center;font:600 12px var(--num);flex:none}

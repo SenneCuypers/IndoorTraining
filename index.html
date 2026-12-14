@@ -2,7 +2,7 @@
 <html lang="nl">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://*.tile.opentopomap.org https://server.arcgisonline.com; font-src 'self'; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://*.basemaps.cartocdn.com https://*.tile.opentopomap.org https://server.arcgisonline.com; font-src 'self'; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://overpass-api.de; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Rollenroutes</title>
 <meta name="claude:search" content="Indoor-fietsapp voor de smart trainer: bibliotheek met GPX-routes (ook uit een gedeelde Google Drive-map), routestudio om routes in te korten, om te keren of te herhalen, gestructureerde workouts met ERG-modus en een workout-editor, vrij rijden, en een rustig ritscherm met kaart, hoogteprofiel en grote cijfers. Export als TCX voor Strava en Garmin.">
@@ -168,6 +168,14 @@
         <ol class="climbs" id="climbs"></ol>
         <p class="hint" id="segHint"></p>
         <div class="tools"><button id="segAuto" class="btn ghost small" hidden>Automatisch herkennen</button></div>
+      </section>
+      <section class="psec">
+        <h4>Wegdek en omgeving</h4>
+        <div class="surfbar" id="surfBar" hidden></div>
+        <ul class="surflist" id="surfList"></ul>
+        <ol class="climbs sectors" id="surfSect"></ol>
+        <p class="hint" id="surfHint"></p>
+        <div class="tools"><button id="surfGet" class="btn small">Wegdek ophalen</button></div>
       </section>
     </aside>
     <div class="stprof" id="profHome">
@@ -442,6 +450,10 @@
           <select id="set-voice"><option value="1">Aan</option><option value="0">Uit</option></select>
           <label for="set-ghost">Spookrenner op routes</label>
           <select id="set-ghost"><option value="1">Je beste rit op die route</option><option value="0">Uit</option></select>
+          <label for="set-osm">Wegdek uit OpenStreetMap</label>
+          <select id="set-osm"><option value="1">Automatisch ophalen</option><option value="0">Alleen als ik erom vraag</option></select>
+          <label for="set-surfFeel">Wegdek voelen in de trainer</label>
+          <select id="set-surfFeel"><option value="1">Aan</option><option value="0">Uit</option></select>
         </div>
         <h4>Cijfers tijdens het rijden</h4>
         <div class="checks" id="metricChecks">
@@ -475,6 +487,7 @@
 <script src="js/routes.js?v=7e6508df"></script>
 <script src="js/sync.js?v=ae1d5b36"></script>
 <script src="js/workouts.js?v=94df6fc9"></script>
+<script src="js/osm.js?v=0"></script>
 <script src="js/history.js?v=d4a2132f"></script>
 <script src="js/coach.js?v=a0565e52"></script>
 <script src="js/ride.js?v=061f5e89"></script>

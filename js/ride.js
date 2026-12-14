@@ -78,6 +78,8 @@ function start(o, saved) {
     ride.cum = new Float64Array(ride.A.n);                 // klimmeters tot elk punt, voor "nog te klimmen"
     for (let i = 1; i < ride.A.n; i++) ride.cum[i] = ride.cum[i - 1] + Math.max(0, ride.A.e[i] - ride.A.e[i - 1]);
     ride.curG = ride.A.g[0];
+    ride.surf = Rt.osm || null; ride.crrF = 1;
+    if (!ride.surf && RR.osm) { const pts = ride.pts; RR.osm.get(pts).then(M => { if (ride && ride.pts === pts) ride.surf = M; }).catch(() => {}); }
   } else if (o.mode === 'workout') {
     ride.title = o.wo.name; ride.wo = o.wo; ride.fl = Wk.flat(o.wo); ride.dur = Wk.duration(o.wo);
   } else {
@@ -278,6 +280,7 @@ function tick() {
     else if (n !== before) { const c = $('countN'); c.textContent = n; c.style.animation = 'none'; void c.offsetWidth; c.style.animation = ''; beep(660); }
   } else if (!ride.paused && !ride.finished) {
     const q = RR.phys.params(S()), g = physGrade();
+    if (ride.mode === 'route') q.crr *= surfF();
     ride.v = RR.phys.step(ride.v, P, g, dt, q);
     const dm = ride.v * dt;
     ride.m += dm; ride.elapsed += dt; ride.kj += P * dt / 1000;
@@ -406,6 +409,12 @@ function routeCues(m0, m1) {
   });
   if (len > 7000) { const a = Math.floor(m0 / 5000), b = Math.floor(m1 / 5000); if (b > a && len - m1 > 1500) say(`${b * 5} kilometer gereden. Nog ${C().dist(len - m1)}.`); }
   if (len > 3000 && crossed(m0, m1, len - 1000) && once('lk')) say('Nog één kilometer.');
+  if (ride.surf && RR.osm) RR.osm.sectors(ride.surf, 300).forEach((r, i) => {
+    const what = RR.osm.sectorName(r).replace(/^\S+/, w => w.toLowerCase());
+    if (r.a >= 400 && crossed(m0, m1, r.a - 300) && once('ws' + i)) say(`Over 300 meter: ${what}. ${C().dist(r.b - r.a)}.`);
+    else if (r.a < 400 && crossed(m0, m1, r.a + 1) && once('ws' + i)) say(`${what.charAt(0).toUpperCase() + what.slice(1)}. ${C().dist(r.b - r.a)}.`);
+    if (r.b - r.a >= 800 && r.b < len - 200 && crossed(m0, m1, r.b) && once('we' + i)) say(r.k === 'sett' ? 'Einde van de kasseien.' : 'Weer verharde weg.');
+  });
 }
 function onInterval(s) {
   ride.segIdx = s.i;
@@ -423,8 +432,16 @@ function showMsg(html, ms) { $('lMsg').innerHTML = html; $('lMsg').hidden = fals
  * helling: geleidelijk (max. x %/s, instelbaar), hoogstens 1× per seconde, alleen bij ≥ 0,2% verschil
  * ERG: nieuw doel bij ≥ 3 W verschil (ramps), hoogstens 1× per seconde
  * Pauze: helling 0% (geen ERG-weerstand terwijl je stilstaat) */
+/* wegdek: extra rolweerstand op kasseien, grind en onverhard (in de trainer én in de snelheid) */
+function surfF() {
+  if (!ride || !ride.surf || S().surfFeel === '0' || !RR.osm) return 1;
+  const r = RR.osm.kindAt(ride.surf, ride.m);
+  return r ? RR.osm.KINDS[r.k].crr / RR.osm.KINDS.asphalt.crr : 1;
+}
 function control(force, dt = 0) {
   if (!ride || ride.cd > 0 && !force) return;
+  const f = ride.mode === 'route' && !ride.paused && !ride.finished ? surfF() : 1;
+  if (f !== ride.crrF) { ride.crrF = f; T().setCrr && T().setCrr(f === 1 ? 0 : (+S().crr || 0.004) * f); }
   if (ride.paused || ride.finished) { grade(0, true, dt); return; }
   if (ride.mode === 'route') {
     let g = RR.posAt(ride.A, ride.pts, ride.m).g * S().difficulty / 100;
@@ -719,6 +736,7 @@ function finish(complete) {
   if (!ride || ride.finished) return;
   ride.finished = true;
   clearInterval(timer); timer = null;
+  if (T().setCrr) T().setCrr(0);
   T().setGrade(0);
   T().setSimCadence(null);
   storeRide();

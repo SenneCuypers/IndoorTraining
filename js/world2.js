@@ -26,6 +26,7 @@ import {makeArch, makeSign} from './world/arches.js';
 import {buildCenterline, pointAt, STEP} from './world/route.js';
 import {makeGround, tileJob, makeTerrainMaterial, TILE, LODS} from './world/terrain.js';
 import {roadChunk, chunkBounds, CHUNK} from './world/road.js';
+import {surfaceModel, surfaceMaterials} from './world/surface.js';
 import {planRoute, tileTrees} from './world/scatter.js';
 
 /* ---------- afstelbare parameters ---------- */
@@ -85,6 +86,8 @@ export function createWorld(canvas, route, opts = {}) {
 
   /* ---------- route, grond, plan ---------- */
   const C = buildCenterline(route), G = makeGround(C), plan = planRoute(C, G), bounds = chunkBounds(C);
+  const SF = surfaceModel(route.surf, C.len), roadMats = surfaceMaterials(mats, SF.kinds);
+  usedMats.push(...new Set(roadMats.filter(x => x !== mats.road)));
   const tPlan = performance.now() - T0;
 
   /* ---------- profielen ---------- */
@@ -226,10 +229,10 @@ export function createWorld(canvas, route, opts = {}) {
       const d = Math.hypot(b.x - cx, b.z - cz) - b.r, have = roadMeshes.get(k);
       if (d < P.roadR && !have) {
         roadMeshes.set(k, 'bouw');
-        enqueue('r' + k, Math.max(0, d) * .8, (function* () { yield; return roadChunk(C, k); })(), ch => {
+        enqueue('r' + k, Math.max(0, d) * .8, (function* () { yield; return roadChunk(C, k, SF); })(), ch => {
           if (roadMeshes.get(k) !== 'bouw') { ch.road?.dispose(); ch.gravel?.dispose(); return; }
           const ms = [];
-          if (ch.road) ms.push(Object.assign(new THREE.Mesh(ch.road, mats.road), {name: 'weg'}));
+          if (ch.road) ms.push(Object.assign(new THREE.Mesh(ch.road, roadMats), {name: 'weg'}));
           if (ch.gravel) ms.push(Object.assign(new THREE.Mesh(ch.gravel, mats.gravel), {name: 'grindberm'}));
           ms.forEach(m => { m.position.set(ch.ox, 0, ch.oz); m.receiveShadow = true; m.matrixAutoUpdate = false; m.updateMatrix(); root.add(m); });
           roadMeshes.set(k, ms);
@@ -447,7 +450,7 @@ export function createWorld(canvas, route, opts = {}) {
   const pA = {}, pB = {}, pC = {}, pQ = {}, pF = {};
   function placeRider(r, m, theta, g, speed, dt) {
     pointAt(C, m - 1.2, pA); pointAt(C, m + 1.2, pB); pointAt(C, m, pC);
-    const dx = pB.x - pA.x, dz = pB.z - pA.z, dy = pB.y - pA.y, hl = Math.hypot(dx, dz) || 1, o = P.riderSide;
+    const dx = pB.x - pA.x, dz = pB.z - pA.z, dy = pB.y - pA.y, hl = Math.hypot(dx, dz) || 1, o = Math.min(P.riderSide, SF.half(m) - .45);
     r.yaw.position.set(pC.x - pC.tz * o, pC.y + .015, pC.z + pC.tx * o);
     r.yaw.rotation.y = Math.atan2(dx, dz);
     r.tilt.rotation.x = -Math.atan2(dy, hl);
@@ -519,6 +522,13 @@ export function createWorld(canvas, route, opts = {}) {
     const k = first ? 1 : 1 - Math.exp(-Math.max(dt, .016) * 5); first = false;
     camPos.lerp(want, k); camLook.lerp(wantLook, k);
     camera.position.copy(camPos); camera.lookAt(camLook);
+    // trillen op kasseien en onverhard (hangt af van de afgelegde meters, niet van de framesnelheid)
+    const sk = SF.has && camMode === 'achter' && speed > 1 ? SF.at(m).k : '';
+    if (sk === 'sett' || sk === 'gravel' || sk === 'dirt' || sk === 'paving') {
+      const amp = (sk === 'sett' ? .016 : sk === 'paving' ? .005 : .008) * Math.min(1.4, .4 + speed / 9);
+      camera.position.y += amp * (Math.sin(m * 13.1) * .55 + Math.sin(m * 31.7 + 1.3) * .3 + Math.sin(m * 57.3 + .4) * .15);
+      camera.rotation.z += amp * .35 * Math.sin(m * 9.3 + .7);
+    }
     sky.position.copy(camPos);
     for (const c of clouds) {
       const u = c.userData, wrap = v => ((v % 3000) + 3000) % 3000 - 1500;

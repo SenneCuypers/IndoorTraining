@@ -311,7 +311,63 @@ const fitOpts = () => ({padding: [36, 36]});
  * ===================================================================== */
 let W = null, A = null, climbs = [], sel = null, pick = null, act = null;
 /* climbs = de segmenten van de route: eigen lijst (W.segs) of automatisch herkende beklimmingen */
-const setW = (pts, segs) => { W.pts = pts; if (segs !== undefined) W.segs = segs; A = RR.analyse(pts); climbs = RR.segList(A, W.segs); act = null; };
+const setW = (pts, segs) => { W.pts = pts; if (segs !== undefined) W.segs = segs; A = RR.analyse(pts); climbs = RR.segList(A, W.segs); act = null; osmFor(pts); };
+
+/* ---------- wegdek uit OpenStreetMap ---------- */
+let OM = null, osmState = '', osmProg = '';
+function osmFor(pts) {
+  OM = RR.osm ? RR.osm.sync(pts) : null; osmState = OM ? 'ok' : 'checking';
+  if (!RR.osm) return;
+  RR.osm.get(pts).then(M => {
+    if (!W || W.pts !== pts) return;
+    OM = M; osmState = M ? 'ok' : RR.osm.busy() === RR.routeSig(pts) ? 'loading' : 'none';
+    if (!M && S().osm !== '0' && navigator.onLine !== false && document.body.dataset.view === 'studio') osmLoad(false);
+    renderOsm(); drawProfile(); drawMap(false);
+  }).catch(() => {});
+}
+async function osmLoad(user) {
+  if (!W) return;
+  const pts = W.pts;
+  osmState = 'loading'; osmProg = ''; renderOsm();
+  try {
+    const M = await RR.osm.load(pts, (f, t) => { if (W && W.pts === pts) { osmProg = t; renderOsm(); } });
+    if (!W || W.pts !== pts) return;
+    OM = M; osmState = 'ok';
+    if (user) RR.toast('Wegdek opgehaald uit OpenStreetMap.');
+  } catch (e) {
+    if (e.name === 'AbortError' || !W || W.pts !== pts) return;
+    osmState = 'err'; osmProg = e.message;
+    if (user) RR.toast('Wegdek ophalen lukte niet: ' + e.message);
+  }
+  renderOsm(); drawProfile(); drawMap(false);
+}
+function renderOsm() {
+  const K = RR.osm && RR.osm.KINDS; if (!K || !W) return;
+  const has = !!OM, tot = has ? OM.tot : {};
+  const order = Object.keys(K).filter(k => tot[k] > 0).sort((x, y) => tot[y] - tot[x]);
+  $('surfBar').innerHTML = has ? order.map(k => `<i style="flex:${tot[k]};background:${K[k].c}" title="${K[k].l}"></i>`).join('') : '';
+  $('surfBar').hidden = !has;
+  $('surfList').innerHTML = has ? order.map(k => `<li><i style="background:${K[k].c}"></i>${K[k].l}<b>${km(tot[k])}</b></li>`).join('') : '';
+  const sec = has ? RR.osm.sectors(OM, 150) : [], side = has ? [...OM.rail.map(r => ({r, l: 'Langs het spoor'})), ...OM.water.map(r => ({r, l: 'Langs het water'}))].filter(x => x.r.b - x.r.a >= 300) : [];
+  $('surfSect').innerHTML = sec.map((r, i) => `<li data-sx="${i}"><span class="sw" style="background:${K[r.k].c}"></span><span class="cm"><b>${esc(RR.osm.sectorName(r))}</b><small>km ${RR.n1(r.a / 1000)}–${RR.n1(r.b / 1000)} · ${km(r.b - r.a)}</small></span></li>`).join('') +
+    side.map(x => `<li data-sa="${x.r.a}" data-sb="${x.r.b}"><span class="sw side"></span><span class="cm"><b>${x.l}</b><small>km ${RR.n1(x.r.a / 1000)}–${RR.n1(x.r.b / 1000)} · ${km(x.r.b - x.r.a)} · ${x.r.off > 0 ? 'rechts' : 'links'}</small></span></li>`).join('');
+  const txt = {checking: 'Even kijken…', loading: 'Wegdek ophalen uit OpenStreetMap…' + (osmProg ? ' ' + osmProg : ''), none: 'Nog geen wegdek voor deze route.',
+    err: 'Ophalen lukte niet' + (osmProg ? ': ' + osmProg : '') + '.', ok: ''}[osmState] || '';
+  $('surfHint').textContent = has ? `Uit OpenStreetMap, ${Math.round(OM.known * 100)}% van de route herkend. Kasseien en grind voel je ook in de trainer.` : txt;
+  $('surfGet').textContent = has ? 'Opnieuw ophalen' : 'Wegdek ophalen';
+  $('surfGet').disabled = osmState === 'loading';
+  $('surfGet').classList.toggle('ghost', has);
+}
+$('surfGet').onclick = () => osmLoad(true);
+$('surfSect').addEventListener('click', ev => {
+  const li = ev.target.closest('li'); if (!li || !OM) return;
+  const r = li.dataset.sx != null ? RR.osm.sectors(OM, 150)[+li.dataset.sx] : {a: +li.dataset.sa, b: +li.dataset.sb};
+  if (!r) return;
+  act = null; sel = [r.a, Math.min(A.len, r.b)]; showSel();
+  const i0 = RR.idxAt(A, r.a), i1 = RR.idxAt(A, r.b);
+  map.fitBounds(L.latLngBounds(W.pts.slice(i0, i1 + 1).map(q => [q[0], q[1]])), Object.assign(fitOpts(), {maxZoom: 16}));
+});
+RR.on('osm', () => { if (W) osmFor(W.pts); });
 
 async function prepare(key) {
   const it = byKey(key);
@@ -349,6 +405,10 @@ function drawMap(fit) {
   for (let i = i0 + 1; i <= i1 + 1; i++) {
     const bi = i <= i1 ? band(A.g[i]) : -1;
     if (bi !== bnd) { L.polyline(ll(p.slice(s, Math.min(i + 1, i1 + 1))), {color: BANDS[bnd].c, weight: sel ? 6 : 5, opacity: 1, interactive: false}).addTo(routeLayer); s = i; bnd = bi; }
+  }
+  if (OM) for (const r of RR.osm.sectors(OM, 100)) {           // kasseien/grind/onverhard gestippeld
+    const j0 = RR.idxAt(A, r.a), j1 = RR.idxAt(A, r.b);
+    L.polyline(ll(p.slice(j0, j1 + 1)), {color: RR.osm.KINDS[r.k].c, weight: 3, opacity: 1, dashArray: '2 6', lineCap: 'round', interactive: false}).addTo(routeLayer);
   }
   // klikzone (onzichtbaar, breed) voor selecteren op de kaart
   L.polyline(ll(p), {color: '#000', weight: 22, opacity: 0}).on('click', ev => mapPick(ev.latlng)).addTo(routeLayer);
@@ -429,6 +489,15 @@ function drawProfile() {
   c.beginPath(); c.strokeStyle = compact ? 'rgba(240,240,231,.5)' : ink; c.lineWidth = compact ? 1 : 1.4;
   for (let px = PAD.l; px <= Wd - PAD.r; px++) { const y = Sc.y(A.e[RR.idxAt(A, Sc.m(px))]); px === PAD.l ? c.moveTo(px, y) : c.lineTo(px, y); }
   c.stroke();
+  if (OM) {                                                    // wegdekstrook onderaan het profiel
+    const hS = compact ? 4 : 7, K = RR.osm.KINDS;
+    c.fillStyle = bg; c.fillRect(PAD.l, base - hS - 1, Wd - PAD.l - PAD.r, hS + 1);
+    for (const r of OM.runs) {
+      if (r.b < Sc.a || r.a > Sc.b) continue;
+      const x0 = Math.max(PAD.l, Sc.x(r.a)), x1 = Math.min(Wd - PAD.r, Sc.x(r.b));
+      c.fillStyle = K[r.k].c; c.fillRect(x0, base - hS, Math.max(1, x1 - x0), hS);
+    }
+  }
   if ($('rawEle').checked && riderM == null) {           // ruwe hoogte uit het bestand
     c.beginPath(); c.strokeStyle = 'rgba(240,240,231,.55)'; c.lineWidth = 1; c.setLineDash([3, 3]);
     for (let px = PAD.l; px <= Wd - PAD.r; px++) { const y = Sc.y(A.raw[RR.idxAt(A, Sc.m(px))]); px === PAD.l ? c.moveTo(px, y) : c.lineTo(px, y); }
@@ -489,7 +558,8 @@ function showHover() {
   if (hoverM == null || !W) { tip.hidden = true; hoverDot.remove(); drawProfile(); return; }
   const i = RR.idxAt(A, hoverM), Sc = scales();
   tip.hidden = false;
-  tip.textContent = `${km(hoverM)} · ${Math.round(A.e[i])} m · ${pct(A.g[i])}`;
+  const sr = OM && RR.osm.kindAt(OM, hoverM);
+  tip.textContent = `${km(hoverM)} · ${Math.round(A.e[i])} m · ${pct(A.g[i])}` + (sr ? ` · ${RR.osm.KINDS[sr.k].l}${sr.nm ? ', ' + sr.nm : ''}` : '');
   tip.style.left = Math.min(fig.clientWidth - tip.offsetWidth - 4, Math.max(4, Sc.x(hoverM) - tip.offsetWidth / 2)) + 'px';
   hoverDot.setLatLng([W.pts[i][0], W.pts[i][1]]).addTo(map);
   drawProfile();
@@ -693,7 +763,7 @@ function renderStudio() {
   $('segAuto').hidden = !W.segs;
   $('segHint').textContent = W.segs ? 'Je eigen segmenten. Ze worden met de route bewaard en gaan mee naar je andere toestellen.'
     : 'Automatisch herkende beklimmingen. Pas er een aan, geef ze een naam of voeg een stuk toe, en de lijst wordt de jouwe.';
-  renderBar(); showSel();
+  renderOsm(); renderBar(); showSel();
 }
 RR.on('settings', () => { if (W && document.body.dataset.view === 'studio') renderStudio(); });
 
@@ -706,7 +776,7 @@ RR.on('view', ({v, arg}) => {
 /* ---------- gedeeld met het ritscherm ---------- */
 RR.routes = {
   map, rider, setTiles, refit, drawProfile,
-  get W() { return W; }, get A() { return A; }, get climbs() { return climbs; },
+  get W() { return W; }, get A() { return A; }, get climbs() { return climbs; }, get osm() { return OM; },
   get pts() { return W && W.pts; }, get name() { return W && W.name; },
   setView: v => { view = v; drawProfile(); },
   setCompact: on => { compact = !!on; PAD = on ? PAD_C : PAD_N; drawProfile(); },

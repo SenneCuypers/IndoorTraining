@@ -19,7 +19,7 @@ const FEC_TX = '6e40fec3-b5a3-f393-e0a9-e50e24dcca9e'; // app -> trainer
 const HRS = U(0x180d), HRM = U(0x2a37), FTMS_FEAT = U(0x2acc), BAT = U(0x180f), BAT_LVL = U(0x2a19);
 
 const RHO = 1.225;
-const CRR = () => +(RR.settings && RR.settings.crr) || 0.004, CDA = () => +(RR.settings && RR.settings.cda) || 0.32;
+const CRR = () => st.crr || +(RR.settings && RR.settings.crr) || 0.004, CDA = () => +(RR.settings && RR.settings.cda) || 0.32;
 
 const st = {
   status: 'idle',      // idle | connecting | ready | lost | sim
@@ -345,7 +345,9 @@ function disconnectHR() {
 }
 
 RR.trainer = {
-  st, log: LOG, connect, disconnect, setGrade, setPower, startSim, connectHR, disconnectHR, sendUser: sendUserFEC,
+  st, log: LOG, connect, disconnect, setGrade, setPower,
+  /* tijdelijke rolweerstand (wegdek); 0 = die uit de instellingen. Opnieuw sturen in simulatiemodus. */
+  setCrr: v => { v = +v || 0; if (v === (st.crr || 0)) return; st.crr = v; if (st.mode === 'sim' && st.lastGrade != null) setGrade(st.lastGrade); }, startSim, connectHR, disconnectHR, sendUser: sendUserFEC,
   connected: () => st.status === 'ready' || st.status === 'lost',
   isSim: () => st.proto === 'sim',
   setSimPower: w => { simPower = Math.max(0, Math.min(1500, w)); if (st.proto === 'sim' && st.mode !== 'erg') data({power: simPower, cadence: simPower > 0 ? 88 : 0}); },

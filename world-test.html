@@ -59,7 +59,7 @@
 <script type="module">
 import {TEST_ROUTES} from './tests/world/routes.js';
 /* ?wereld=1 (oude wereld) of 2 (nieuwe), ?q=licht|gebalanceerd|hoog, ?route=heuvel|t10|t40|t150|heenterug|demo,
-   ?m=meters, ?cam=achter|zij|hoog, ?still=1 (niet rijden, voor schermafbeeldingen), ?hud=0 */
+   ?m=meters, ?cam=achter|zij|hoog, ?surf=demo, ?still=1 (niet rijden, voor schermafbeeldingen), ?hud=0 */
 const Q = new URLSearchParams(location.search);
 const VER = Q.get('wereld') === '1' ? 1 : 2;
 const {createWorld} = await import(VER === 1 ? './js/world.js' : './js/world2.js');
@@ -75,7 +75,7 @@ function load(rt) {
     A = RR.analyse(rt.pts); climbs = RR.climbs(A); R = rt;
     const canvas = $('c').cloneNode(); $('c').replaceWith(canvas);
     const t0 = performance.now();
-    world = createWorld(canvas, {name: rt.name, pts: rt.pts, d: A.d, e: A.e, g: A.g, len: A.len, climbs, colorFor: RR.bandC}, {debug: true, quality});
+    world = createWorld(canvas, {name: rt.name, pts: rt.pts, d: A.d, e: A.e, g: A.g, len: A.len, climbs, colorFor: RR.bandC, surf: surfFor(A.len)}, {debug: true, quality});
     window.__built = performance.now() - t0;
     m = +(Q.get('m') || 0); v = paused ? 0 : 8; gm = gm != null ? m + 14 : null; gv = 0;
     world.setCamera(cams[ci]); $('cam').textContent = 'Camera: ' + cams[ci];
@@ -91,6 +91,14 @@ RR.db.ready.then(async () => {
   for (const [k, r] of await RR.db.all('routes')) if (r && r.pts && r.pts.length > 1) add('r:' + k, r.name || 'Route');
   for (const [k, r] of await RR.db.all('cache')) if (r && r.pts && r.pts.length > 1) add('c:' + k, (r.name || 'Route') + ' (gedeeld)');
 });
+/* ?surf=demo: alle soorten wegdek na elkaar (zonder OpenStreetMap), om de 3D-weg te bekijken */
+function surfFor(len) {
+  if (Q.get('surf') !== 'demo') return null;
+  const SEQ = [['asphalt', 6.8, 1, 400], ['sett', 4.5, 0, 400], ['asphalt', 7, 2, 300], ['cycle', 2.6, 0, 300], ['gravel', 3, 0, 300], ['dirt', 3, 0, 300], ['plates', 3.5, 0, 300], ['paving', 4.5, 0, 250], ['concrete', 5, 1, 300]];
+  const out = []; let m = 0, i = 0;
+  while (m < len) { const [k, w, mk, l] = SEQ[i++ % SEQ.length]; out.push({a: m, b: Math.min(len, m + l), k, w, mk}); m += l; }
+  return out;
+}
 const routeFor = async s => s === 'demo' ? RR.demo() : s.startsWith('x:') ? TEST_ROUTES[s.slice(2)]() : await RR.db.get(s[0] === 'r' ? 'routes' : 'cache', s.slice(2));
 $('rsel').onchange = async () => { const r = await routeFor($('rsel').value); if (r) load(r); };
 $('file').onchange = async e => {
