@@ -142,8 +142,40 @@ function applyMetrics() {
   document.querySelectorAll('#lPanel [data-m]').forEach(c => { c.hidden = !m[c.dataset.m]; });
   $('cGr').hidden = !(ride.mode === 'route' || (ride.mode === 'free' && ride.ctl === 'sim'));
   $('cInt').hidden = ride.mode !== 'workout';
-  $('lPanel').dataset.n = [...$('lPanel').children].filter(c => !c.hidden).length;
+  $('lPanel').dataset.n = [...$('lPanel').querySelectorAll('.cell')].filter(c => !c.hidden).length;
 }
+/* ---------- gsm met 3D-wereld: cijfers in twee hoekblokken, dunne profielstrook, knoppen na een tik ---------- */
+const PHONE = matchMedia('(max-width:720px), (max-height:520px) and (orientation:landscape)');
+const PH_L = ['cPow', 'cSpd', 'cCad', 'cHr'], PH_R = ['cGr', 'cTime', 'cDist'];
+let ph3 = false, ctlT = 0, hintT = 0;
+function phoneLayout() {
+  const on = !!(ride && !ride.finished && ride.mode === 'route' && view === '3d' && PHONE.matches);
+  if (on === ph3) return;
+  ph3 = on;
+  const live = $('live'), P = $('lPanel');
+  live.classList.toggle('ph3', on);
+  if (on) {
+    const L = document.createElement('div'), R = document.createElement('div');
+    L.className = 'phblk phL'; R.className = 'phblk phR';
+    PH_L.forEach(id => L.appendChild($(id))); PH_R.forEach(id => R.appendChild($(id)));
+    P.prepend(L, R);
+    $('phHint').hidden = false; clearTimeout(hintT); hintT = setTimeout(() => { $('phHint').hidden = true; }, 6000);
+  } else {
+    ['cPow', 'cCad', 'cHr', 'cSpd', 'cGr', 'cInt', 'cTime', 'cDist'].forEach(id => P.appendChild($(id)));   // vaste volgorde terug
+    P.querySelectorAll('.phblk').forEach(b => b.remove());
+    live.classList.remove('ctlon'); $('phHint').hidden = true;
+  }
+  ccTop = 0;
+  setTimeout(() => Rt.drawProfile(), 30);
+}
+function showCtl() {
+  if (!ph3) return;
+  $('live').classList.add('ctlon'); $('phHint').hidden = true;
+  clearTimeout(ctlT); ctlT = setTimeout(() => $('live').classList.remove('ctlon'), 4000);
+}
+PHONE.addEventListener('change', () => phoneLayout());
+$('stage3d').addEventListener('click', ev => { if (ph3 && !ev.target.closest('button')) { if ($('live').classList.contains('ctlon')) { clearTimeout(ctlT); $('live').classList.remove('ctlon'); } else showCtl(); } });
+document.querySelector('#live .lctrl').addEventListener('pointerdown', () => { if (ph3 && $('live').classList.contains('ctlon')) showCtl(); });
 function setView(v, auto) {
   if (v === 'sat') { sat = true; v = 'map'; }
   view = v;
@@ -162,6 +194,7 @@ function setView(v, auto) {
     ccTop = 0;
     setTimeout(() => { Rt.map.invalidateSize(); Rt.drawProfile(); }, 40);
   }
+  phoneLayout();
   drawChart(true);
 }
 /* routes: swipen (of de bolletjes, of pijltjestoetsen) wisselt tussen kaart, profiel en cijfers */
@@ -502,7 +535,7 @@ function render(now) {
     $('cGr').style.setProperty('--gc', RR.bandC(pos.g));
     const ahead = Math.min(500, R.len - ride.m);
     $('iGrSub').textContent = ahead > 50 ? `daarna ${RR.pct((RR.posAt(R, ride.pts, ride.m + ahead).ele - pos.ele) / ahead * 100)}` : 'tot de finish';
-    $('iDistSub').textContent = 'van ' + RR.km(R.len);
+    $('iDistSub').textContent = ph3 ? '/' + Math.round(R.len / 1000) + ' km' : 'van ' + RR.km(R.len);
     const avgV = ride.elapsed > 60 ? ride.m / ride.elapsed : 0;
     $('iTimeSub').textContent = avgV > 1 ? 'nog ±' + RR.fmtDur((R.len - ride.m) / avgV) : '';
     const upLeft = Math.max(0, ride.cum[R.n - 1] - ride.cum[RR.idxAt(R, ride.m)]);
@@ -516,7 +549,7 @@ function render(now) {
     Rt.rider.setLatLng([pos.lat, pos.lon]);
     ghostView(R);
     if (follow && now - lastPan > 1000 && view !== 'data' && view !== 'prof' && view !== '3d') { lastPan = now; Rt.map.panTo([pos.lat, pos.lon], {animate: true, duration: .6}); }
-    Rt.setView(view === 'prof' ? [ride.m - 200, ride.m + 2000] : null);
+    Rt.setView(view === 'prof' ? [ride.m - 200, ride.m + 2000] : ph3 ? [ride.m - 60, ride.m + 3000] : null);
     Rt.setRider(ride.m);
   } else if (ride.mode === 'workout') {
     const s = curSeg(), into = ride.elapsed - s.t0, nx = ride.fl[s.i + 1];
@@ -548,6 +581,7 @@ function render(now) {
     $('iCadSub').textContent = `doel ${cadT[0]}–${cadT[1]}`;
   } else { cc.dataset.fb = ''; $('iCadSub').textContent = 'rpm'; }
   $('pausedTag').hidden = !ride.paused;
+  $('live').classList.toggle('pz', !!ride.paused);
   if (now - lastChart > 1000) { lastChart = now; drawChart(); }
 }
 /* klimkaartje: altijd zichtbaar op de kaart – volgende klim, klim bezig, of geen klimmen meer */
@@ -559,6 +593,7 @@ function climbCard(pos, now) {
   card.style.setProperty('--cc', c);
   card.classList.toggle('on', !!onC);
   card.classList.toggle('soon', !!nextC && nextC.a - m <= 500);
+  card.classList.toggle('far', !onC && (!nextC || nextC.a - m > 1000));
   if (onC) {
     $('ccE').innerHTML = `<i class="cdot"></i>${RR.esc(RR.segName(onC))} · bezig`;
     $('ccH').textContent = `nog ${fmtLeft(onC.b - m)}`;
@@ -784,6 +819,7 @@ $('donedlg').addEventListener('close', () => {
   if (fig.parentNode !== profHome) profHome.appendChild(fig);
   $('live').querySelector('.ltop').append($('lSound'), $('lFull'));
   Rt.map.dragging.enable();
+  phoneLayout(); $('live').classList.remove('pz');
   Rt.setCompact(false);
   Rt.rider.remove(); Rt.setRider(null); Rt.setView(null);
   if (ghostDot) { ghostDot.remove(); ghostDot = null; } $('ghostTag').hidden = true;

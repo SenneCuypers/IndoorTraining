@@ -299,17 +299,18 @@
     <p class="lwarn" id="connWarn" hidden>Verbinding met de trainer verloren – opnieuw verbinden…</p>
     <p class="lwarn calm" id="pausedTag" hidden>Gepauzeerd</p>
     <p class="ghosttag" id="ghostTag" hidden></p>
+    <p class="phhint" id="phHint" hidden>Tik op het beeld voor de knoppen</p>
     <div id="count" hidden><b id="countN">3</b></div>
   </div>
   <div class="lpanel" id="lPanel">
     <div class="cell pow" id="cPow"><span class="lbl">Vermogen <em id="iZone"></em></span><b id="iPow">0</b><span class="sub" id="iPowSub">watt</span><span class="zbar"><i id="iZbar"></i></span></div>
     <div class="cell" data-m="cad" id="cCad"><span class="lbl">Cadans</span><b id="iCad">–</b><span class="sub" id="iCadSub">rpm</span></div>
-    <div class="cell" data-m="hr"><span class="lbl">Hartslag</span><b id="iHr">–</b><span class="sub" id="iHrSub">bpm</span></div>
-    <div class="cell" data-m="spd"><span class="lbl">Snelheid</span><b id="iSpd">0,0</b><span class="sub">km/u</span></div>
+    <div class="cell" data-m="hr" id="cHr"><span class="lbl">Hartslag</span><b id="iHr">–</b><span class="sub" id="iHrSub">bpm</span></div>
+    <div class="cell" data-m="spd" id="cSpd"><span class="lbl">Snelheid</span><b id="iSpd">0,0</b><span class="sub">km/u</span></div>
     <div class="cell" id="cGr"><span class="lbl">Helling</span><b id="iGr">0,0</b><span class="sub" id="iGrSub">%</span></div>
     <div class="cell" id="cInt"><span class="lbl" id="iIntL">Interval</span><b id="iInt">0:00</b><span class="sub" id="iIntSub"></span></div>
-    <div class="cell" data-m="time"><span class="lbl">Tijd</span><b id="iTime">0:00</b><span class="sub" id="iTimeSub"></span></div>
-    <div class="cell" data-m="dist"><span class="lbl">Afstand</span><b id="iDist">0,00</b><span class="sub" id="iDistSub">km</span></div>
+    <div class="cell" data-m="time" id="cTime"><span class="lbl">Tijd</span><b id="iTime">0:00</b><span class="sub" id="iTimeSub"></span></div>
+    <div class="cell" data-m="dist" id="cDist"><span class="lbl">Afstand</span><b id="iDist">0,00</b><span class="sub" id="iDistSub">km</span></div>
   </div>
   <div class="lstrip" id="lStrip">
     <div class="lprog"><span class="pv" id="pDone"></span><div class="pbar"><i id="pBar"></i></div><span class="pdots" id="lDots" role="tablist" aria-label="Weergave"><button data-p="3d" aria-label="3D-wereld"></button><button data-p="map" aria-label="Kaart"></button><button data-p="prof" aria-label="Profiel"></button><button data-p="data" aria-label="Cijfers"></button></span><span class="pv" id="pLeft"></span></div>

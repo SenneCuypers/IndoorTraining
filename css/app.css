@@ -801,3 +801,60 @@ body[data-mode=route] .ghosttag{top:calc(var(--hudH,110px) + 12px)}
   .hnums{grid-column:2/-1;grid-template-columns:repeat(4,auto);justify-content:start;gap:14px;text-align:left}
   .hpr{grid-row:1;grid-column:3}
 }
+
+/* ---------- gsm met 3D-wereld: hoekblokken, dunne profielstrook, knoppen na een tik ---------- */
+#live.ph3{--stripH:54px}
+#live.ph3 #lPanel{top:calc(8px + var(--safe-t));left:8px;right:8px;transform:none;max-width:none;display:flex;justify-content:space-between;align-items:flex-start;
+  padding:0;background:none;border:0;box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;border-radius:0;pointer-events:none;flex-wrap:nowrap}
+#live.ph3 .phblk{width:116px;display:flex;flex-direction:column;gap:2px;padding:8px 10px 7px;border-radius:12px;pointer-events:auto;
+  background:var(--glass);-webkit-backdrop-filter:blur(14px) saturate(1.2);backdrop-filter:blur(14px) saturate(1.2);border:1px solid var(--gline);box-shadow:0 6px 22px rgba(0,0,0,.3)}
+#live.ph3 #lPanel .cell{flex:none;min-width:0;padding:0;margin:0;border:0!important;background:none;display:flex;flex-direction:row;align-items:baseline;justify-content:space-between;gap:6px}
+#live.ph3 #lPanel .cell .lbl{display:none}
+#live.ph3 #lPanel .cell b{font-size:16px;line-height:1.25}
+#live.ph3 #lPanel .cell .sub{font-size:10.5px;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+#live.ph3 #lPanel .cell.pow{flex-direction:column;align-items:flex-start;gap:0;margin-bottom:5px}
+#live.ph3 #lPanel .cell.pow .lbl{display:block;font-size:0;margin:0 0 2px}
+#live.ph3 #lPanel .cell.pow .lbl em{font-size:9.5px;letter-spacing:.08em;white-space:nowrap}
+#live.ph3 #lPanel .cell.pow b{font-size:34px;line-height:1}
+#live.ph3 #lPanel .cell.pow b::after{content:"W";font:500 12px var(--num);color:var(--mute);margin-left:3px;letter-spacing:0}
+#live.ph3 #lPanel .cell.pow .sub{display:none}
+#live.ph3 #cGr{flex-direction:column!important;align-items:center!important;gap:0!important;margin:0 0 5px!important;padding:4px 6px!important;border-radius:9px;background:var(--gc)!important}
+#live.ph3 #cGr b{font-size:21px!important;line-height:1.1!important}
+#live.ph3 #cGr .sub{font-size:9.5px!important}
+#live.ph3 #cTime .sub{display:none}
+#live.ph3 #cTime::after{content:"tijd";font:500 10.5px var(--num);color:var(--mute)}
+/* klimkaartje: klein, rechts onder de blokken, alleen vlak voor of op een klim */
+#live.ph3 .ccard{left:auto;right:8px;width:150px;padding:6px 9px 7px;border-radius:12px}
+#live.ph3 .ccard.far{display:none}
+#live.ph3 .ccard .ce{font-size:9px;letter-spacing:.06em}
+#live.ph3 .ccard h3{font-size:14px;margin:3px 0 0}
+#live.ph3 .ccard .cp{display:none}
+#live.ph3 .ccard svg{height:16px;margin-top:4px}
+/* profielstrook: dun, over de hele breedte */
+#live.ph3 .lstrip{left:8px;right:8px;bottom:calc(8px + var(--safe-b));padding:4px 10px 5px;border-radius:12px}
+#live.ph3 .lprog{font-size:11px}
+#live.ph3 #profSlot{height:30px;margin:3px 0 0}
+/* bediening en camera alleen na een tik (of tijdens pauze) */
+#live.ph3 .lctrl,#live.ph3 .w3dcam{opacity:0;pointer-events:none;transition:opacity .2s}
+#live.ph3 .lctrl>*{pointer-events:none}
+#live.ph3.ctlon .lctrl,#live.ph3.pz .lctrl,#live.ph3.ctlon .w3dcam{opacity:1;pointer-events:auto}
+#live.ph3.ctlon .lctrl>*,#live.ph3.pz .lctrl>*{pointer-events:auto}
+#live.ph3 .lctrl{bottom:calc(var(--stripH) + 14px + var(--safe-b))}
+#live.ph3 .lctrl .ctl,#live.ph3 .lctrl .adj{height:46px}
+#live.ph3 .w3dcam{top:calc(var(--hudH,140px) + 8px);bottom:auto;left:8px;right:auto}
+#live.ph3 .w3dfps{bottom:calc(var(--stripH) + 76px)}
+.phhint{display:none}
+#live.ph3 .phhint:not([hidden]){display:block;position:absolute;z-index:690;left:50%;transform:translateX(-50%);bottom:calc(var(--stripH) + 22px + var(--safe-b));margin:0;
+  padding:4px 11px;border-radius:11px;background:rgba(10,14,12,.55);color:rgba(255,255,255,.88);font-size:11.5px;white-space:nowrap;pointer-events:none}
+#live.ph3 .ghosttag{left:50%;transform:translateX(-50%);top:calc(8px + var(--safe-t));padding:4px 10px}
+#live.ph3 .ghosttag b{font-size:14px}
+@media (max-height:520px) and (orientation:landscape){
+  #live.ph3{--stripH:46px}
+  #live.ph3 #profSlot{height:24px}
+  #live.ph3 .phblk{width:120px;padding:6px 10px 6px}
+  #live.ph3 #lPanel .cell.pow b{font-size:28px}
+  #live.ph3 #lPanel .cell b{font-size:14.5px;line-height:1.2}
+  #live.ph3 .ccard{display:block}
+  #live.ph3 .ccard.far,#live.ph3 .ccard[hidden]{display:none}
+  #live.ph3 .ccard svg{display:none}
+}

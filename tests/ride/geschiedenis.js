@@ -101,6 +101,7 @@ const SHOT = process.env.SHOTS || '.';
   // wissen
   await (await p.$$('#hList .hrow'))[0].click(); await p.clock.runFor(800);
   await p.click('#rdMore'); await p.click('#menu button.danger'); await p.click('#cYes'); await p.clock.runFor(800);
+  for (let i = 0; i < 20 && (await p.$$('#hList .hrow')).length !== 5; i++) await p.clock.runFor(250);   // wissen gaat via IndexedDB (echte tijd)
   ok((await p.$$('#hList .hrow')).length === 5, 'rit gewist');
   ok(!errs.length, 'geen JS-fouten ' + JSON.stringify(errs));
   await b.close();

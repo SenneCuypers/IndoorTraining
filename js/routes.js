@@ -464,7 +464,7 @@ function drawProfile() {
   const dpr = devicePixelRatio || 1, Wd = fig.clientWidth, H = fig.clientHeight;
   cv.width = Wd * dpr; cv.height = H * dpr;
   const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, Wd, H);
-  if (!W || Wd < 60 || H < 40) return;
+  if (!W || Wd < 60 || H < (compact ? 14 : 40)) return;
   const Sc = scales(), ink = RR.col('--ink'), mute = RR.col('--mute'), line = RR.col('--line'), bg = RR.col('--bg2'), acc = RR.col('--acc');
   const NUM = '500 11px "Geist Mono", ui-monospace, monospace';
   c.font = NUM; c.fillStyle = mute; c.strokeStyle = line; c.lineWidth = 1;
