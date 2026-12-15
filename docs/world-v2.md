@@ -146,3 +146,13 @@ Ghost-renner: [gebalanceerd-ghost](world-v2/gebalanceerd-ghost.jpg).
 - **Volledig:**
   - verwijder `js/world2.js`, `js/world/`, `js/ride3d.js` en de 3D-regels in `index.html`, `css/app.css`, `js/ride.js` en `js/ui.js`;
   - de oude `js/world.js` wordt pas verwijderd na jouw akkoord.
+
+## Open punten
+
+- **Beeldhoek op gsm** (feedback na de gsm-rit, december 2026): staand voelt het
+  uitzicht versmald, liggend verbreed. Oorzaak: de camera heeft een vaste
+  verticale beeldhoek van 58° (`js/world2.js`, `PerspectiveCamera(58, …)`), dus
+  de horizontale beeldhoek volgt de schermverhouding. Mogelijke aanpak: de
+  verticale beeldhoek laten meeschalen zodat de horizontale beeldhoek binnen
+  een vaste band blijft (staand ruimer, liggend krapper). Nog niet beslist;
+  eerst overleggen.
